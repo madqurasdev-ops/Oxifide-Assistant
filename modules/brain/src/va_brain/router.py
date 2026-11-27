@@ -14,7 +14,8 @@ T = TypeVar("T")
 
 class AllProvidersFailed(Exception):
     def __init__(self, attempts: list[dict[str, Any]]):
-        details = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or "no available providers (set NVIDIA_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY)"
+        details = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or (
+            "no available providers (set NVIDIA_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY)")
         super().__init__(f"All providers failed: {details}")
         self.attempts = attempts
 

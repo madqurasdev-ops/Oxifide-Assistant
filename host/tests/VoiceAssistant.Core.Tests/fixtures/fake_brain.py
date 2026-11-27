@@ -6,9 +6,11 @@ import json
 import os
 
 try:
-    from mcp.server.mcpserver import Context, MCPServer as Server
+    from mcp.server.mcpserver import Context
+    from mcp.server.mcpserver import MCPServer as Server
 except ImportError:
-    from mcp.server.fastmcp import Context, FastMCP as Server
+    from mcp.server.fastmcp import Context
+    from mcp.server.fastmcp import FastMCP as Server
 
 mcp = Server("fake-brain")
 

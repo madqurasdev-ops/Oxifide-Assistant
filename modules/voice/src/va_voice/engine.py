@@ -7,7 +7,7 @@ import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .audio import BLOCK_BYTES, build_audio
@@ -114,7 +114,7 @@ class VoiceEngine:
                         return {"utterance_id": uid, "status": "cancelled" if self._cancel_listen.is_set() else "timeout",
                                 "wake_word": None, "text": "", "language": None, "duration_s": 0.0}
                     wake_word = hit[0]
-                    emit("voice/wake", {"ts": datetime.now(timezone.utc).isoformat(), "phrase": hit[0],
+                    emit("voice/wake", {"ts": datetime.now(UTC).isoformat(), "phrase": hit[0],
                                         "score": round(hit[1], 3)})
                 self.activity = "listening"
                 seg = self._record(mic, vad, max_utterance_s, emit, uid)

@@ -150,7 +150,7 @@ def architecture_tools(root: Path = ROOT) -> dict[str, set[str]]:
     body = sec.group(0)
     result: dict[str, set[str]] = {}
     parts = re.split(r"^### 7\.\d+\.?\s*(.*)$", body, flags=re.M)
-    for heading, chunk in zip(parts[1::2], parts[2::2]):
+    for heading, chunk in zip(parts[1::2], parts[2::2], strict=False):
         mod = re.search(r"`modules/(\w+)`", heading)
         if not mod:
             continue
@@ -178,7 +178,8 @@ def check_architecture(contracts: dict[str, dict[str, Any]], root: Path = ROOT) 
             continue
         ext = {n for n, t in c["tools"].items() if t.get("origin") == "extension"}
         if in_doc - s7:
-            errors.append(f"{m}: tools from ARCHITECTURE §7 missing in contract (add as implemented or planned): {sorted(in_doc - s7)}")
+            errors.append(f"{m}: tools from ARCHITECTURE §7 missing in contract (add as implemented or planned): "
+                          f"{sorted(in_doc - s7)}")
         if s7 - in_doc:
             errors.append(f"{m}: contract marks origin=§7 but ARCHITECTURE §7 does not list: {sorted(s7 - in_doc)}")
         if ext & in_doc:
@@ -357,7 +358,8 @@ def csharp(contracts: dict[str, dict[str, Any]], common: dict[str, Any]) -> str:
         out += [f"    public static readonly string[] All = [{', '.join(pascal(n) for n in names)}];", "}"]
         evs = sorted(wire_event_name(n) for n in events(c, "implemented"))
         if evs:
-            out += ["", f"/// <summary>Values of data.event in notifications/message from {m} (§7 notifications/{m}/*).</summary>",
+            out += ["", f"/// <summary>Values of data.event in notifications/message from {m} "
+                        f"(§7 notifications/{m}/*).</summary>",
                     f"public static class {pascal(m)}Events", "{"]
             out += [f"    public const string {pascal(e.split('/', 1)[1])} = \"{e}\";" for e in evs]
             out.append("}")

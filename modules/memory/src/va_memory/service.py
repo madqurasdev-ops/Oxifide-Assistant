@@ -6,7 +6,7 @@ Ids cross the MCP boundary as strings.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .config import MemoryConfig
@@ -24,7 +24,7 @@ ROLE_LABEL = {"user": "Пользователь", "assistant": "Ассистен
 
 
 def iso(ts: float | None) -> str | None:
-    return datetime.fromtimestamp(ts, timezone.utc).isoformat() if ts else None
+    return datetime.fromtimestamp(ts, UTC).isoformat() if ts else None
 
 
 def parse_ts(ts: str | None) -> float | None:

@@ -13,7 +13,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server  # type: ignore[no-redef]
     from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]
 
-__all__ = ["ToolError", "create_server", "expose_errors", "health_payload"]
+__all__ = ["Context", "ToolError", "create_server", "expose_errors", "health_payload"]
 
 
 def create_server(name: str, instructions: str) -> Any:
