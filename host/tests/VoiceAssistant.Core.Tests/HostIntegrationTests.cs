@@ -54,8 +54,19 @@ public sealed class HostIntegrationTests : IAsyncLifetime
         ],
     };
 
+    /// <summary>Fail fast with an actionable message instead of an obscure process-start error.</summary>
+    private static void RequireModuleVenvs()
+    {
+        var missing = new[] { ModuleNames.Personality, ModuleNames.Memory }.Where(m => !File.Exists(VenvPython(m))).ToList();
+        if (missing.Count > 0)
+            throw new InvalidOperationException(
+                $"Host integration tests need module venvs: {string.Join(", ", missing.Select(VenvPython))} not found. " +
+                "Run scripts/setup_dev.sh (Linux/macOS) — CI does this in the host job before `dotnet test`.");
+    }
+
     public Task InitializeAsync()
     {
+        RequireModuleVenvs();
         _mm = new ModuleManager(Registry());
         return Task.CompletedTask;
     }

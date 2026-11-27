@@ -18,9 +18,10 @@ jobs:
           python-version: "3.11"
       - name: check_contracts --static (files vs ARCHITECTURE §7, generated files, host call sites, module sources)
         run: python scripts/check_contracts.py --static
-      - name: checker self-tests
+      - name: lint repo scripts + checker self-tests
         run: |
-          python -m pip install pytest
+          python -m pip install pytest ruff
+          ruff check .
           python -m pytest -q scripts/tests
 
   host:
@@ -34,14 +35,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: modules/*/pyproject.toml
-      - name: Module venvs for host integration tests (real personality + memory MCP servers)
+      - name: Module venvs (same script as local dev) — host integration tests start real personality + memory
         run: |
-          for m in personality memory; do
-            python -m venv "modules/$m/.venv"
-            "modules/$m/.venv/bin/pip" install -q -e "modules/$m"
-          done
+          python -m pip install uv
+          bash scripts/setup_dev.sh
+      - name: check_contracts (runtime: start every module server, compare tools/list with shared/contracts)
+        run: python scripts/check_contracts.py
       - name: Restore, build, test
         run: |
           dotnet restore host/VoiceAssistant.sln
@@ -78,5 +77,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-          if command -v ruff >/dev/null; then ruff check .; else echo "ruff not installed, skip lint"; fi
+          ruff check .   # ruff comes from the module's [dev] extra; config in pyproject [tool.ruff]
           python -m pytest -q
