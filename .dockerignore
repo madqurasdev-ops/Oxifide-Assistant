@@ -1,0 +1,30 @@
+# Build context for docker/test.Dockerfile: sources only.
+.git
+.github
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/*.egg-info
+**/bin
+**/obj
+host/publish
+stage
+out
+installer/Output
+# secrets, user data, models — never in an image
+.env
+.env.*
+!.env.example
+.local-secrets
+data
+models
+voices
+voice-packs
+reference-audio
+**/*.pth
+**/*.ckpt
+**/*.safetensors
+**/*.onnx
+**/*.wav
