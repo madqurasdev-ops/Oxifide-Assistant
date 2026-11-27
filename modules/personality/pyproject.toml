@@ -18,6 +18,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/va_personality"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"defaults" = "va_personality/defaults"   # artem.md (+ optional artem_lore.md) ship inside the package
+
 [tool.ruff]
 line-length = 130
 target-version = "py311"

@@ -1,13 +1,20 @@
 # Copy to personality.toml (or point PERSONALITY_CONFIG to it).
 
 [persona]
-name = "Мира"
+# Default persona: Артём, text from defaults/artem.md (resolved relative to the package, not cwd).
+# Uncomment a field only to override it; omitted fields keep the Артём defaults.
+# name = "Артём"
 language = "ru"
-style = "дружелюбно, коротко, по делу; без эмодзи; отвечай так, чтобы было удобно слушать голосом"
+style = "спокойно, коротко, по делу; без эмодзи; удобно для озвучки"
 temperature = 0.7
 max_tokens = 400
-system_prompt = """Ты — {name}, голосовой ассистент-компаньон на компьютере пользователя.
-Язык ответа: {language}. Стиль: {style}.
-Не выдумывай факты о пользователе; если не знаешь — спроси."""
+# system_prompt = """..."""   # default: body of defaults/artem.md + "Язык ответа: {language}. Стиль: {style}."
+#                              # placeholders {name} {language} {style} are substituted; other braces are kept as-is
+
+[lore]
+enabled = "auto"          # auto (only while persona is the default Артём) | always | off
+# file = ""               # default: defaults/artem_lore.md (optional; skipped if missing)
+max_tokens = 600          # rough estimate (~3 chars/token)
+select = "relevant"       # relevant: intro + "## " sections / «Примеры» Q&A closest to the user's text | truncate
 
 # Память ([memory], [embedding]) переехала в modules/memory (memory.example.toml).
