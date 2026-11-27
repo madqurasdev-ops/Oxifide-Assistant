@@ -1,0 +1,57 @@
+"""Negative tests: the contract checker must catch divergences (stdlib + pytest only)."""
+import copy
+import shutil
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import contractlib as cl  # noqa: E402
+
+
+def server_from_contract(contract):
+    return [(n, t["input"]) for n, t in cl.tools(contract, "implemented").items()]
+
+
+def test_repo_contracts_are_consistent():
+    contracts = cl.load_all()
+    assert cl.validate_files() == []
+    assert cl.check_architecture(contracts) == []
+    assert cl.check_host_calls(contracts) == []
+    assert cl.check_module_sources(contracts) == []
+    assert cl.check_module_registry() == []
+
+
+def test_compare_server_detects_name_and_schema_drift():
+    c = cl.load_contract("brain")
+    good = server_from_contract(c)
+    assert cl.compare_server("brain", c, "va-brain", good) == []
+    renamed = [("chat" if n == "complete" else n, s) for n, s in good]
+    errs = cl.compare_server("brain", c, "va-brain", renamed)
+    assert any("'complete' is implemented" in e for e in errs) and any("'chat' (not in contract)" in e for e in errs)
+    drift = [(n, {**s, "properties": {**s["properties"], "bogus": {}}}) if n == "complete" else (n, s) for n, s in good]
+    assert any("input properties differ" in e for e in cl.compare_server("brain", c, None, drift))
+    req = [(n, {**s, "required": []}) if n == "complete" else (n, s) for n, s in good]
+    assert any("required differs" in e for e in cl.compare_server("brain", c, None, req))
+    planned = good + [("wake.status", {"type": "object", "properties": {}})]
+    assert any("status=planned" in e for e in cl.compare_server("voice", cl.load_contract("voice"), None, planned))
+    assert any("serverName" in e for e in cl.compare_server("brain", c, "va-other", good))
+
+
+def test_architecture_cross_check_detects_missing_tool():
+    contracts = copy.deepcopy(cl.load_all())
+    del contracts["memory"]["tools"]["export_notes"]
+    assert any("missing in contract" in e for e in cl.check_architecture(contracts))
+
+
+def test_host_scan_detects_wrong_module_and_literal(tmp_path):
+    root = tmp_path
+    shutil.copytree(cl.ROOT / "docs", root / "docs")
+    src = root / "host" / "src" / "X"
+    src.mkdir(parents=True)
+    (src / "Bad.cs").write_text(
+        'await m.CallAsync<CompleteResult>(ModuleNames.Memory, BrainTools.Complete, null, t);\n'
+        'await m.CallAsync(ModuleNames.Brain, "chat", null, t);\n'
+        'await m.CallAsync(ModuleNames.Voice, VoiceTools.WakeStatus, null, t);\n', encoding="utf-8")
+    errs = cl.check_host_calls(cl.load_all(), root)
+    assert len(errs) == 3, errs
