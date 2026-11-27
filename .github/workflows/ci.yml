@@ -1,4 +1,4 @@
-# Skeleton CI for <repo-name>. No secrets, no large model downloads.
+# CI for Oxifide-Assistant. No secrets, no large model downloads.
 name: ci
 
 on:
@@ -8,62 +8,74 @@ on:
     branches: [main, master]
 
 jobs:
-  host:
-    name: build host (Avalonia / .NET)
+  contracts:
+    name: MCP contracts (static check)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Detect host project
-        id: host
-        run: |
-          if find host -name '*.csproj' -print -quit | grep -q .; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/setup-dotnet@v4
-        if: steps.host.outputs.present == 'true'
+      - uses: actions/setup-python@v5
         with:
-          dotnet-version: "9.0.x"
-      - name: Restore, build, test
-        if: steps.host.outputs.present == 'true'
+          python-version: "3.12"
+      - name: check_contracts --static (files vs ARCHITECTURE §7, generated files, host call sites, module sources)
+        run: python scripts/check_contracts.py --static
+      - name: checker self-tests
         run: |
-          dotnet restore host
-          dotnet build host -c Release --no-restore
-          dotnet test host -c Release --no-build --verbosity normal
-      - name: Skip (host project not added yet)
-        if: steps.host.outputs.present != 'true'
-        run: echo "No .csproj under host/; skipping until P1."
+          python -m pip install pytest
+          python -m pytest -q scripts/tests
+
+  host:
+    name: build + test host (Avalonia / .NET 8)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: modules/*/pyproject.toml
+      - name: Module venvs for host integration tests (real personality + memory MCP servers)
+        run: |
+          for m in personality memory; do
+            python -m venv "modules/$m/.venv"
+            "modules/$m/.venv/bin/pip" install -q -e "modules/$m"
+          done
+      - name: Restore, build, test
+        run: |
+          dotnet restore host/VoiceAssistant.sln
+          dotnet build host/VoiceAssistant.sln -c Release --no-restore
+          dotnet test host/VoiceAssistant.sln -c Release --no-build --verbosity normal
 
   python-modules:
-    name: lint and test ${{ matrix.module }}
+    name: lint and test ${{ matrix.module }} (py ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        module: [voice, personality, brain, memory]
+        include:
+          - module: voice
+            python: "3.11"   # openWakeWord -> tflite-runtime has no Linux wheels for Python >= 3.12
+          - module: personality
+            python: "3.12"
+          - module: brain
+            python: "3.12"
+          - module: memory
+            python: "3.12"
     steps:
       - uses: actions/checkout@v4
-      - name: Detect module project
-        id: mod
-        run: |
-          if [ -f "modules/${{ matrix.module }}/pyproject.toml" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Module project must exist
+        run: test -f "modules/${{ matrix.module }}/pyproject.toml" || { echo "modules/${{ matrix.module }}/pyproject.toml missing"; exit 1; }
       - uses: actions/setup-python@v5
-        if: steps.mod.outputs.present == 'true'
         with:
-          python-version: "3.12"
-      - name: Install, lint, test
-        if: steps.mod.outputs.present == 'true'
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: modules/${{ matrix.module }}/pyproject.toml
+      - name: Install, lint, test (includes tests/test_contract.py against shared/contracts)
         working-directory: modules/${{ matrix.module }}
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]" || pip install -e .
+          pip install -e ".[dev]"
           if command -v ruff >/dev/null; then ruff check .; else echo "ruff not installed, skip lint"; fi
-          if [ -d tests ]; then python -m pytest -q; else echo "no tests/, skip"; fi
-      - name: Skip (no pyproject yet)
-        if: steps.mod.outputs.present != 'true'
-        run: echo "modules/${{ matrix.module }} has no pyproject.toml; skipping."
+          python -m pytest -q
