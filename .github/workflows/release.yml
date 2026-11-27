@@ -1,0 +1,134 @@
+# Release: tag v* -> Windows x64 build of Oxifide-Assistant in a GitHub Release.
+#   Oxifide-Assistant-<ver>-win-x64.zip   portable: repo snapshot (git archive) + self-contained host in host\publish;
+#                                         unpack and run setup.cmd (venvs, PyTorch, models, .env)
+#   Oxifide-Assistant-Setup-<ver>.exe     Inno Setup installer (only when installer/oxifide.iss is in the tagged commit)
+#   SHA256SUMS                            sha256 of the files above (sha256sum -c format)
+# workflow_dispatch = dry run: same build, artifacts uploaded to the run, no Release created.
+# Only GITHUB_TOKEN is used.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for the dry-run build (no release is published)"
+        required: false
+        default: "0.0.0-dev"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: build win-x64 (host self-contained + installer)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version from tag
+        id: ver
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:REF_NAME -replace '^v', '' } else { $v = $env:INPUT_VERSION }
+          if (-not $v) { $v = '0.0.0-dev' }
+          if ($v -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$') { throw "bad version '$v' (expected v1.2.3 or v1.2.3-rc1)" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "prerelease=$(if ($v -match '-') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          "stage=Oxifide-Assistant-$v" >> $env:GITHUB_OUTPUT
+
+      # SDK from global.json (8.0.x, rollForward latestFeature) — the same SDK as CI and local builds.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('host/**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Stage clean repo snapshot (git archive, no .git/.venv/secrets)
+        env:
+          STAGE: ${{ steps.ver.outputs.stage }}
+        run: |
+          git archive --format=zip -o "$env:RUNNER_TEMP\src.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP\src.zip" -DestinationPath $env:STAGE
+          New-Item -ItemType Directory -Force dist | Out-Null
+
+      - name: dotnet publish host (win-x64, self-contained, .NET 8)
+        env:
+          STAGE: ${{ steps.ver.outputs.stage }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          dotnet --version
+          dotnet publish host/src/VoiceAssistant.Host/VoiceAssistant.Host.csproj -c Release -r win-x64 --self-contained true `
+            -p:DebugType=None -p:Version=$env:VERSION -o "$env:STAGE/host/publish"
+          if (-not (Test-Path "$env:STAGE/host/publish/VoiceAssistant.Host.exe")) { throw 'VoiceAssistant.Host.exe not produced' }
+
+      - name: Portable zip
+        env:
+          STAGE: ${{ steps.ver.outputs.stage }}
+        run: |
+          $zip = "dist/$env:STAGE-win-x64.zip"
+          Compress-Archive -Path $env:STAGE -DestinationPath $zip -CompressionLevel Optimal
+          Get-Item $zip | Format-Table Name, Length
+
+      - name: Inno Setup installer (if installer/oxifide.iss exists)
+        env:
+          STAGE: ${{ steps.ver.outputs.stage }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if (-not (Test-Path installer/oxifide.iss)) {
+            Write-Host "::notice::installer/oxifide.iss not in this commit - release without Setup.exe"
+            exit 0
+          }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { throw "choco install innosetup failed ($LASTEXITCODE)" }
+          }
+          # format per installer/README.md: SourceDir = staged snapshot with host\publish, OutputDir = dist
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\$env:STAGE" "/DOutputDir=$PWD\dist" installer\oxifide.iss
+          if ($LASTEXITCODE) { throw "ISCC failed ($LASTEXITCODE)" }
+          Get-ChildItem dist/*.exe | Format-Table Name, Length
+
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          Get-ChildItem -File | Where-Object Name -ne 'SHA256SUMS' | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oxifide-assistant-${{ steps.ver.outputs.version }}-win-x64
+          path: dist/*
+          if-no-files-found: error
+
+      - name: GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Oxifide-Assistant ${{ steps.ver.outputs.version }}
+          prerelease: ${{ steps.ver.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false   # Setup.exe is optional (see installer step); zip and SHA256SUMS always exist
+          files: |
+            dist/*.zip
+            dist/*.exe
+            dist/SHA256SUMS
