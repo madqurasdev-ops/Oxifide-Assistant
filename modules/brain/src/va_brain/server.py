@@ -7,7 +7,7 @@ import sys
 import uuid
 from typing import Any
 
-from . import __version__
+from . import __version__, skills
 from ._mcp_compat import ToolError, create_server, expose_errors, health_payload
 from .config import load_config
 from .providers import build_provider
@@ -18,8 +18,8 @@ EXPECTED = (AllProvidersFailed, ValueError, KeyError)
 log = logging.getLogger("va_brain")
 
 
-def build_router() -> ProviderRouter:
-    cfg = load_config()
+def build_router(cfg=None) -> ProviderRouter:
+    cfg = cfg or load_config()
     providers = {name: build_provider(pc, cfg.timeout_s) for name, pc in cfg.providers.items()}
     return ProviderRouter(
         providers, cfg.order, cfg.cooldown_s,
@@ -27,8 +27,30 @@ def build_router() -> ProviderRouter:
     )
 
 
-def create_app(router: ProviderRouter | None = None) -> Any:
-    router = router or build_router()
+def last_user_text(messages: list[dict[str, str]]) -> str | None:
+    """The utterance being answered: content of the final message if it is from the user."""
+    if messages and messages[-1].get("role") == "user":
+        return messages[-1].get("content") or None
+    return None
+
+
+def local_skill_result(messages: list[dict[str, str]], request_id: str | None = None) -> dict[str, Any] | None:
+    """complete() result from a local skill, or None. Extension field `skill` = {name, display, actions}."""
+    text = last_user_text(messages)
+    reply = skills.try_answer(text) if text else None
+    if reply is None:
+        return None
+    log.info("local skill %s answered", reply.name)
+    return {"request_id": request_id or uuid.uuid4().hex, "text": reply.text, "provider": "local",
+            "model": f"skill:{reply.name}", "usage": None, "finish_reason": "local_skill", "attempts": [],
+            "skill": reply.to_dict()}
+
+
+def create_app(router: ProviderRouter | None = None, local_skills: bool | None = None) -> Any:
+    if router is None or local_skills is None:
+        cfg = load_config()
+        router = router or build_router(cfg)
+        local_skills = cfg.local_skills if local_skills is None else local_skills
     mcp = create_server("va-brain", "Cloud LLMs (NVIDIA, Gemini, OpenRouter) with automatic fallback.")
     running: dict[str, asyncio.Task] = {}
     cancelled: set[str] = set()
@@ -46,10 +68,19 @@ def create_app(router: ProviderRouter | None = None) -> Any:
                        max_tokens: int | None = None, tools: list[dict[str, Any]] | None = None,
                        preferred_provider: str | None = None, request_id: str | None = None,
                        temperature: float | None = None, model: str | None = None) -> dict[str, Any]:
-        """Chat completion with provider fallback. messages: [{role, content}]. stream: v1 returns the final text only."""
+        """Chat completion with provider fallback. messages: [{role, content}]. stream: v1 returns the final text only.
+
+        Simple requests (time, date, weekday, timer, calculator) are answered locally without an LLM
+        or keys: provider="local", model="skill:<name>" and extension field `skill` = {name, display, actions}.
+        A pinned model / preferred provider always goes to the LLM.
+        """
         if tools:
             raise ValueError("tool calling is not supported in v1 (contract: brain.complete.tools is planned)")
         rid = request_id or uuid.uuid4().hex
+        if local_skills and not model and preferred_provider in (None, "", "auto"):
+            local = local_skill_result(messages, rid)
+            if local is not None:
+                return local
         if rid in running:
             raise ValueError(f"request_id already running: {rid}")
         msgs = ([{"role": "system", "content": system}] if system else []) + list(messages)

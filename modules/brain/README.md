@@ -13,7 +13,7 @@
 | Tool | Вход | Выход |
 |---|---|---|
 | `health` | — | `{ok, version, rss_bytes, detail}` |
-| `complete` | `messages[{role,content}]`, `system?`, `stream=false`, `max_tokens?`, `tools?` (v1: ошибка), `preferred_provider?` (первым, остальные — фолбэк), `request_id?`, `temperature?`, `model?` | `{request_id, text, provider, model, usage, finish_reason, attempts[]}` |
+| `complete` | `messages[{role,content}]`, `system?`, `stream=false`, `max_tokens?`, `tools?` (v1: ошибка), `preferred_provider?` (первым, остальные — фолбэк), `request_id?`, `temperature?`, `model?` | `{request_id, text, provider, model, usage, finish_reason, attempts[], skill?}` |
 | `complete.cancel` | `request_id` | `{cancelled}` |
 | `providers.status` | — | `{order, providers[{name, has_key, embeddings, cooldown_left_s, circuit, last_error, model}]}` |
 | `providers.set_order` | `order[]` | `{order}` (до рестарта процесса) |
@@ -23,6 +23,19 @@
 Переименования (было → стало): `chat` → `complete` (`provider` без фолбэка → `preferred_provider` с фолбэком; модель без
 фолбэка — `model`), `list_providers` → `providers.status`. `summarize` удалён: суммаризацию оркестрирует хост
 (`memory.summarize_now` → `complete` → `memory.upsert_summary`, §7.4). Стриминг-нотификации `notifications/brain/*` — planned.
+
+## Локальные навыки (без LLM и без ключей)
+`complete` сначала пробует ответить сам, если последнее сообщение — от пользователя и не заданы `model` и `preferred_provider`:
+время, дата, день недели (локальная таймзона ОС), таймер («поставь таймер на 5 минут», «засеки полчаса»,
+«напомни через 10 минут выключить чайник», «отмени таймер»), калькулятор («сколько будет 25 в квадрате»,
+«посчитай сто разделить на семь»; разбор через `ast`, без `eval`). Код — `src/va_brain/skills/`.
+
+Ответ навыка: `provider="local"`, `model="skill:<name>"` и поле-расширение
+`skill = {name, display, actions[]}`. `text` — для озвучки (числа словами), `display` — для UI (цифры).
+Таймер модуль не держит (его выгружают по простою): он возвращает `actions=[{type:"timer.start", id, seconds,
+label, fire_text}]` или `[{type:"timer.cancel", none_text}]`, а сам таймер живёт в хосте (`VoiceAssistant.Core/Skills/LocalTimers.cs`).
+Распознавание консервативное: точное совпадение «ядра» фразы или якорные регулярки; всё прочее уходит в LLM.
+Выключить: `[skills] enabled = false` в `brain.toml` или `BRAIN_LOCAL_SKILLS=0`.
 
 ```bash
 .venv/bin/python -m va_brain          # MCP stdio server

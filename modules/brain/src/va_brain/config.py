@@ -52,6 +52,14 @@ class BrainConfig:
     providers: dict[str, ProviderConfig]
     timeout_s: float = 60.0
     cooldown_s: float = 60.0
+    local_skills: bool = True  # time/date/weekday/timer/calculator answered without an LLM
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    if v is None or not v.strip():
+        return default
+    return v.strip().lower() not in ("0", "false", "no", "off")
 
 
 def _find_config_file() -> Path | None:
@@ -85,4 +93,5 @@ def load_config(path: Path | None = None) -> BrainConfig:
         providers=providers,
         timeout_s=float(data.get("timeout_s", 60)),
         cooldown_s=float(data.get("cooldown_s", 60)),
+        local_skills=_env_flag("BRAIN_LOCAL_SKILLS", bool(data.get("skills", {}).get("enabled", True))),
     )
