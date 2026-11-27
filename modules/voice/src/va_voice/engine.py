@@ -84,6 +84,7 @@ class VoiceEngine:
             "audio_backend": self.cfg.audio.backend,
             "wake_models": self.cfg.wake.models,
             "stt_model": self.cfg.stt.model,
+            "stt": self.stt.info() if hasattr(self.stt, "info") else None,
             "tts_model": self.cfg.tts.model,
             "models_dir": str(self.cfg.models_dir),
         }

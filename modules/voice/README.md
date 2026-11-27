@@ -11,6 +11,12 @@ cp voice.example.toml voice.toml
 #   в $VA_MODELS_DIR (по умолчанию ~/.local/share/voice-assistant/models)
 VOICE_AUDIO_BACKEND=null .venv/bin/python -m va_voice   # без микрофона/динамиков (для разработки)
 ```
+STT: faster-whisper `tiny | base | small` (по умолчанию **base**; другое имя — ошибка конфига, путь к локальной
+модели разрешён). `device = "auto"`: CUDA (float16), если CTranslate2 видит GPU, иначе CPU (int8); при сбое CUDA
+(в т.ч. нет cuBLAS/cuDNN DLL на Windows) — однократный откат на CPU. Хост передаёт выбор из настроек через
+`VA_STT_MODEL` / `VA_STT_DEVICE` (переопределяют `voice.toml`). Для CUDA на Windows нужны cuBLAS 12 и cuDNN 9
+(`pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` или CUDA Toolkit в PATH) — см. документацию faster-whisper.
+
 Linux: нужен системный PortAudio (`libportaudio2`) для `sounddevice`.
 
 ## Tools (контракт `shared/contracts/voice.json`, ARCHITECTURE §7.1)

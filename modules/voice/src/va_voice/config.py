@@ -36,14 +36,32 @@ class VadSettings:
     no_speech_timeout_s: float = 6.0
 
 
+WHISPER_MODELS = ("tiny", "base", "small")  # offered in settings; v1 default: base
+
+
 @dataclass
 class SttSettings:
-    model: str = "small"
-    device: str = "cpu"
-    compute_type: str = "int8"
+    model: str = "base"  # tiny | base | small (or a path to a local CTranslate2 model dir)
+    device: str = "auto"  # auto (CUDA if available, else CPU) | cuda | cpu
+    compute_type: str = "auto"  # auto: float16 on CUDA, int8 on CPU; or any CTranslate2 type
     language: str = "ru"
     beam_size: int = 1
     unload_after_s: float = 300.0
+
+    def __post_init__(self) -> None:
+        self.model = validate_whisper_model(self.model)
+        if self.device not in ("auto", "cuda", "cpu"):
+            raise ValueError(f"stt.device must be auto, cuda or cpu, got {self.device!r}")
+
+
+def validate_whisper_model(name: str) -> str:
+    """tiny/base/small (case-insensitive) or an explicit local path; anything else is a config error."""
+    value = (name or "").strip()
+    if value.lower() in WHISPER_MODELS:
+        return value.lower()
+    if "/" in value or "\\" in value or value.startswith("~"):
+        return value
+    raise ValueError(f"stt.model must be one of {list(WHISPER_MODELS)} or a path to a local model, got {name!r}")
 
 
 @dataclass
@@ -90,9 +108,19 @@ def load_config(path: Path | None = None) -> VoiceConfig:
         audio=AudioSettings(**data.get("audio", {})),
         wake=WakeSettings(**data.get("wake", {})),
         vad=VadSettings(**data.get("vad", {})),
-        stt=SttSettings(**data.get("stt", {})),
+        stt=SttSettings(**_stt_overrides(data.get("stt", {}))),
         tts=TtsSettings(**data.get("tts", {})),
     )
     if backend := os.environ.get("VOICE_AUDIO_BACKEND"):
         cfg.audio.backend = backend
     return cfg
+
+
+def _stt_overrides(stt: dict[str, Any]) -> dict[str, Any]:
+    """Host settings (Mainframe → Whisper) arrive as env: VA_STT_MODEL, VA_STT_DEVICE."""
+    stt = dict(stt)
+    if model := os.environ.get("VA_STT_MODEL"):
+        stt["model"] = model
+    if device := os.environ.get("VA_STT_DEVICE"):
+        stt["device"] = device
+    return stt
