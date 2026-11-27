@@ -64,15 +64,16 @@ VA_MUSIC_BACKEND=stub python3 ../../scripts/smoke_mcp.py .venv/bin/python va_mus
   - SMTC: явных упоминаний нет; WebView2 может отдавать медиасессию Windows сам — **на ПК пользователя не проверено**.
     Отсюда схема: `dotyfi` = SMTC с фильтром по Dotify, иначе `smtc`, иначе медиаклавиши.
 
-## Регистрация в хосте (делается при склейке, в этой ветке не трогали)
-1. `host/modules.json` — запись по образцу brain:
-   `{"name":"music","displayName":"Музыка","workingDirectory":"../modules/music","command":".venv/bin/python",
-   "commandWindows":".venv\\Scripts\\python.exe","args":["-m","va_music"],"idleTimeoutSeconds":120,
-   "autostart":false,"restartOnCrash":true,"startupTimeoutSeconds":20}`. Модуль лёгкий (~70 МБ RSS на Linux), держать не нужно.
-2. `host/src/VoiceAssistant.Core/Contracts/Contracts.cs` — константы `music`: `health, play, pause, next, prev, search, now_playing`.
-3. `scripts/check_contracts.py` — добавить `music: va_music` в `PACKAGES` (после сведения контрактов — `shared/contracts/music.json`).
-4. Установщик / `test_all.sh` / CI-матрица — venv на Python 3.11 для `modules/music`, `pip install -e .[dev]`, `pytest -q`.
-5. Маршрутизация намерений: Мозги/Личность получают tools `music.*` как function-calling (или интент «включи/пауза/дальше/что играет»)
-   → хост `ModuleManager.CallAsync("music", …)`; при `supported=false` озвучить `error.message`.
-   Перед `voice.speak` по желанию звать `music.pause`, после — `music.play` (ducking), если `now_playing.status=="playing"`.
-6. Env из `.env`: `VA_MUSIC_BACKEND`, `VA_MUSIC_DOTYFI_APP_IDS`, `VA_MUSIC_SMTC_APP`, `VA_MUSIC_TIMEOUT_S`.
+## Регистрация в хосте и CI
+Сделано: `shared/contracts/music.json` (единый формат: `health` — `origin: §7`, остальные — `origin: extension`,
+все `status: implemented`) → `scripts/gen_contracts.py` (`ModuleNames.Music`, `MusicTools.*` в `ContractNames.g.cs`,
+бандл `mcp-contracts.json`); запись `music` в `host/modules.json` (`idleTimeoutSeconds: 120`, `commandWindows`);
+`make_venv modules/music 3.11` в `scripts/setup_dev.sh`, цикл в `scripts/test_all.sh`; строка `music` в матрице
+`python-modules` в `.github/workflows/ci.yml`; `tests/test_contract.py`.
+
+Осталось при склейке:
+1. Маршрутизация намерений: Мозги/Личность получают tools `music.*` как function-calling (или интент «включи/пауза/
+   дальше/что играет») → хост `ModuleManager.CallAsync(ModuleNames.Music, MusicTools.Pause, …)`; при `supported=false`
+   озвучить `error.message`. По желанию ducking: `pause` перед `voice.speak` и `play` после, если `now_playing.status=="playing"`.
+2. Установщик Windows: venv Python 3.11 для `modules/music` (подтянет PyWinRT по маркерам платформы).
+3. Env из `.env`: `VA_MUSIC_BACKEND`, `VA_MUSIC_DOTYFI_APP_IDS`, `VA_MUSIC_SMTC_APP`, `VA_MUSIC_TIMEOUT_S`.
