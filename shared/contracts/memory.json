@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-assistant.local/contracts/memory.json",
+  "title": "Memory module MCP contract v1",
+  "version": "1.0",
+  "tools": {
+    "health": {
+      "input": {},
+      "output": "common.healthResult"
+    },
+    "search": {
+      "input": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "k": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 8
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "profile",
+                "episode",
+                "summary"
+              ]
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/memoryHit"
+            }
+          }
+        }
+      }
+    },
+    "get_profile": {
+      "input": {},
+      "output": {
+        "type": "object"
+      }
+    },
+    "ingest": {
+      "input": {
+        "type": "object",
+        "required": [
+          "role",
+          "text",
+          "session_id"
+        ],
+        "properties": {
+          "role": {
+            "enum": [
+              "user",
+              "assistant",
+              "system"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "remember": {
+      "input": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "profile",
+              "episode"
+            ],
+            "default": "profile"
+          }
+        }
+      }
+    },
+    "forget": {
+      "input": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "summarize_now": {
+      "description": "Просьба к хосту инициировать суммаризацию. Модуль сам Мозги не вызывает.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "needs_llm": {
+            "type": "boolean"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "upsert_summary": {
+      "input": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "text"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "covers_from": {
+            "type": "string"
+          },
+          "covers_to": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "notifications": {
+    "notifications/memory/changed": {
+      "payload": {
+        "op": "ingest|forget|summary|remember"
+      }
+    }
+  },
+  "resources": [
+    "memory://profile",
+    "memory://sessions/{id}"
+  ]
+}

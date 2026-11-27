@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-assistant.local/contracts/manifest.json",
+  "title": "Module process manifest v1",
+  "type": "object",
+  "required": [
+    "id",
+    "command",
+    "transport",
+    "always_on"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "args": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cwd": {
+      "type": "string"
+    },
+    "transport": {
+      "enum": [
+        "stdio"
+      ]
+    },
+    "always_on": {
+      "type": "boolean"
+    },
+    "idle_timeout_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "health_interval_ms": {
+      "type": "integer",
+      "minimum": 1000,
+      "default": 5000
+    },
+    "restart": {
+      "type": "object",
+      "properties": {
+        "max_attempts": {
+          "type": "integer",
+          "default": 3
+        },
+        "window_ms": {
+          "type": "integer",
+          "default": 300000
+        }
+      }
+    }
+  }
+}

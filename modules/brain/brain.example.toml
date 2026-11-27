@@ -1,0 +1,25 @@
+# Copy to brain.toml (or point BRAIN_CONFIG to it). Keys come ONLY from env vars named in api_key_env.
+order = ["nvidia", "gemini", "openrouter"]
+timeout_s = 60
+cooldown_s = 60          # skip a provider after rate-limit / 5xx for this long
+
+[providers.nvidia]
+kind = "openai"
+base_url = "https://integrate.api.nvidia.com/v1"
+api_key_env = "NVIDIA_API_KEY"
+model = "meta/llama-3.3-70b-instruct"
+embed_model = "nvidia/nv-embedqa-e5-v5"
+
+[providers.gemini]
+kind = "gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+api_key_env = "GEMINI_API_KEY"
+model = "gemini-2.5-flash"
+embed_model = "gemini-embedding-001"
+
+[providers.openrouter]
+kind = "openai"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+model = "meta-llama/llama-3.3-70b-instruct:free"
+# embed_model = ""        # OpenRouter: leave empty if no embedding model is available on your plan

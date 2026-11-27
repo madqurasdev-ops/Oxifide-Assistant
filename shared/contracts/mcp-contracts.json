@@ -1,0 +1,901 @@
+{
+  "$comment": "Single source of truth for v1 MCP contracts. Transport: MCP over stdio (JSON-RPC 2.0, newline-delimited). Tool results are returned as structuredContent (JSON object) and duplicated as a JSON text content block. Errors: tool result with isError=true and {error, code} in text.",
+  "contractVersion": "1.0.0",
+  "modules": {
+    "brain": {
+      "serverName": "va-brain",
+      "tools": {
+        "chat": {
+          "description": "Chat completion with provider fallback (nvidia -> gemini -> openrouter by default).",
+          "input": {
+            "type": "object",
+            "required": [
+              "messages"
+            ],
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/ChatMessage"
+                }
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Force one provider (no fallback)."
+              },
+              "model": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Override model for the chosen provider."
+              },
+              "temperature": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "required": [
+              "text",
+              "provider",
+              "model"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "usage": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "attempts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Attempt"
+                }
+              }
+            }
+          }
+        },
+        "embed": {
+          "description": "Text embeddings with provider fallback. 'space' identifies provider:model; vectors from different spaces are not comparable.",
+          "input": {
+            "type": "object",
+            "required": [
+              "texts"
+            ],
+            "properties": {
+              "texts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "provider": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "required": [
+              "vectors",
+              "space",
+              "dim"
+            ],
+            "properties": {
+              "vectors": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "space": {
+                "type": "string"
+              },
+              "dim": {
+                "type": "integer"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "summarize": {
+          "description": "Summarize dialog messages (used for Personality memory compaction).",
+          "input": {
+            "type": "object",
+            "required": [
+              "messages"
+            ],
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/ChatMessage"
+                }
+              },
+              "instruction": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_words": {
+                "type": "integer",
+                "default": 120
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "required": [
+              "summary"
+            ],
+            "properties": {
+              "summary": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "list_providers": {
+          "description": "Configured providers, whether a key is present, cooldown state.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "personality": {
+      "serverName": "va-personality",
+      "tools": {
+        "build_context": {
+          "description": "Build the message list for Brain.chat: persona system prompt + session summary + relevant memories + recent turns + the new user message.",
+          "input": {
+            "type": "object",
+            "required": [
+              "user_text"
+            ],
+            "properties": {
+              "user_text": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": "string",
+                "default": "default"
+              },
+              "query_embedding": {
+                "$ref": "#/definitions/ExternalEmbedding"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "required": [
+              "messages"
+            ],
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/ChatMessage"
+                }
+              },
+              "chat_options": {
+                "type": "object",
+                "properties": {
+                  "temperature": {
+                    "type": "number"
+                  },
+                  "max_tokens": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "memories_used": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "remember": {
+          "description": "Store a finished turn. May return a summarize_request the host must fulfil via Brain.summarize + Personality.apply_summary.",
+          "input": {
+            "type": "object",
+            "required": [
+              "user_text",
+              "assistant_text"
+            ],
+            "properties": {
+              "user_text": {
+                "type": "string"
+              },
+              "assistant_text": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": "string",
+                "default": "default"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "stored_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "summarize_request": {
+                "$ref": "#/definitions/SummarizeRequest"
+              },
+              "embed_requests": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/EmbedRequest"
+                }
+              }
+            }
+          }
+        },
+        "apply_summary": {
+          "description": "Store the summary produced by Brain for a summarize_request; marks the covered messages as summarized.",
+          "input": {
+            "type": "object",
+            "required": [
+              "request_id",
+              "summary"
+            ],
+            "properties": {
+              "request_id": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "memory_id": {
+                "type": "integer"
+              },
+              "summarized_count": {
+                "type": "integer"
+              },
+              "embed_requests": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/EmbedRequest"
+                }
+              }
+            }
+          }
+        },
+        "store_embeddings": {
+          "description": "Attach externally computed vectors (embedding.mode=external) to memories listed in embed_requests.",
+          "input": {
+            "type": "object",
+            "required": [
+              "items",
+              "space"
+            ],
+            "properties": {
+              "space": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "memory_id",
+                    "vector"
+                  ],
+                  "properties": {
+                    "memory_id": {
+                      "type": "integer"
+                    },
+                    "vector": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "updated": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "memory_add": {
+          "description": "Add a long-term fact.",
+          "input": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "default": "fact"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "memory_id": {
+                "type": "integer"
+              },
+              "embed_requests": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        "memory_search": {
+          "description": "Vector search over long-term memories.",
+          "input": {
+            "type": "object",
+            "required": [
+              "query"
+            ],
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "k": {
+                "type": "integer",
+                "default": 5
+              },
+              "query_embedding": {
+                "$ref": "#/definitions/ExternalEmbedding"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "memory_id": {
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "memory_forget": {
+          "description": "Delete a memory by id.",
+          "input": {
+            "type": "object",
+            "required": [
+              "memory_id"
+            ],
+            "properties": {
+              "memory_id": {
+                "type": "integer"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "get_persona": {
+          "description": "Current persona.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "$ref": "#/definitions/Persona"
+          }
+        },
+        "update_persona": {
+          "description": "Patch persona fields (persisted).",
+          "input": {
+            "type": "object",
+            "required": [
+              "patch"
+            ],
+            "properties": {
+              "patch": {
+                "type": "object"
+              }
+            }
+          },
+          "output": {
+            "$ref": "#/definitions/Persona"
+          }
+        },
+        "stats": {
+          "description": "Memory counters.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "voice": {
+      "serverName": "va-voice",
+      "tools": {
+        "listen": {
+          "description": "Optionally wait for the wake word, then record one utterance (VAD end-of-speech) and transcribe it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "wait_for_wake": {
+                "type": "boolean",
+                "default": true
+              },
+              "wake_timeout_s": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "null = wait forever (until cancelled)"
+              },
+              "max_utterance_s": {
+                "type": "number",
+                "default": 15
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "ok",
+                  "timeout",
+                  "no_speech",
+                  "cancelled"
+                ]
+              },
+              "wake_word": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "cancel_listen": {
+          "description": "Abort a running listen().",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "cancelled": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "transcribe_file": {
+          "description": "STT for an audio file.",
+          "input": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duration_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "speak": {
+          "description": "TTS and play through the default output device. Blocks until playback ends or stop_speaking().",
+          "input": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "done",
+                  "stopped"
+                ]
+              },
+              "duration_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "stop_speaking": {
+          "description": "Interrupt playback (barge-in).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "stopped": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "synthesize_to_file": {
+          "description": "TTS into a WAV file.",
+          "input": {
+            "type": "object",
+            "required": [
+              "text",
+              "path"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "duration_s": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "preload": {
+          "description": "Load models ahead of time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "components": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "wake",
+                    "vad",
+                    "stt",
+                    "tts"
+                  ]
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          }
+        },
+        "unload": {
+          "description": "Free model memory.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "components": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "wake",
+                    "vad",
+                    "stt",
+                    "tts"
+                  ]
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          }
+        },
+        "status": {
+          "description": "Loaded components, current activity, config summary.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
+  "events": {
+    "$comment": "Modules emit standard MCP notifications/message (level=info) whose `data` is a JSON string (or object) {\"event\": <name>, ...payload}. Host parses it (McpNotification.TryGetModuleEvent) and maps to UI state. Host pipeline states: idle | listening | thinking | speaking | error.",
+    "voice.wake_detected": {
+      "wake_word": "string",
+      "score": "number"
+    },
+    "voice.speech_started": {},
+    "voice.speech_ended": {
+      "duration_s": "number"
+    },
+    "voice.speaking_started": {},
+    "voice.speaking_ended": {
+      "status": "done|stopped"
+    },
+    "$todo": "brain.fallback {from,to,reason} is planned but not emitted in v1 (fallback info is returned in chat.attempts)."
+  },
+  "definitions": {
+    "ChatMessage": {
+      "type": "object",
+      "required": [
+        "role",
+        "content"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "system",
+            "user",
+            "assistant"
+          ]
+        },
+        "content": {
+          "type": "string"
+        }
+      }
+    },
+    "Attempt": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ExternalEmbedding": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Only for embedding.mode=external.",
+      "properties": {
+        "space": {
+          "type": "string"
+        },
+        "vector": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "EmbedRequest": {
+      "type": "object",
+      "description": "Only in embedding.mode=external: host calls Brain.embed([text]) then Personality.store_embeddings.",
+      "properties": {
+        "memory_id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "SummarizeRequest": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChatMessage"
+          }
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "max_words": {
+          "type": "integer"
+        },
+        "language": {
+          "type": "string"
+        }
+      }
+    },
+    "Persona": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "temperature": {
+          "type": "number"
+        },
+        "max_tokens": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

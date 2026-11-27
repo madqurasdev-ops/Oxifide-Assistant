@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-assistant.local/contracts/brain.json",
+  "title": "Brain module MCP contract v1",
+  "version": "1.0",
+  "tools": {
+    "health": {
+      "input": {},
+      "output": "common.healthResult"
+    },
+    "complete": {
+      "input": {
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/chatMessage"
+            }
+          },
+          "system": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "boolean",
+            "default": true
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tools": {
+            "type": "array"
+          },
+          "preferred_provider": {
+            "enum": [
+              "nvidia",
+              "gemini",
+              "openrouter",
+              "auto"
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          },
+          "finish_reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "complete.cancel": {
+      "input": {
+        "type": "object",
+        "required": [
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "providers.status": {
+      "input": {},
+      "output": {
+        "type": "object"
+      }
+    },
+    "providers.set_order": {
+      "input": {
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "nvidia",
+                "gemini",
+                "openrouter"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "models.list": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "notifications": {
+    "notifications/brain/delta": {
+      "payload": {
+        "request_id": "string",
+        "text": "string"
+      }
+    },
+    "notifications/brain/provider_fallback": {
+      "payload": {
+        "from": "string",
+        "to": "string",
+        "reason": "string"
+      }
+    },
+    "notifications/brain/done": {
+      "payload": {
+        "request_id": "string",
+        "text": "string",
+        "provider": "string",
+        "model": "string",
+        "usage": "object"
+      }
+    },
+    "notifications/brain/error": {
+      "payload": {
+        "request_id": "string",
+        "code": "string",
+        "message": "string",
+        "retryable": "boolean"
+      }
+    }
+  },
+  "resources": [
+    "brain://providers",
+    "brain://limits"
+  ]
+}

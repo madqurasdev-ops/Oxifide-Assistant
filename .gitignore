@@ -1,0 +1,32 @@
+# Secrets (never commit). Keep .env.example.
+.env
+.env.*
+!.env.example
+*.usersecrets
+.local-secrets/
+
+# User data, indexes, logs
+data/
+*.sqlite3
+*.db
+
+# Downloaded engines and user voice packs (IP / large binaries)
+models/
+voices/
+voice-packs/
+reference-audio/
+*.pth
+*.ckpt
+*.safetensors
+
+# Python / .NET / IDE
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+bin/
+obj/
+*.user
+.vs/
+

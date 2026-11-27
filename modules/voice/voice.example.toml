@@ -1,0 +1,33 @@
+# Copy to voice.toml (or point VOICE_CONFIG to it). Model files live in $VA_MODELS_DIR (default <data_dir>/models).
+
+[audio]
+backend = "sounddevice"      # sounddevice | null (silent mic, mute speaker: for headless dev/tests)
+# input_device = ""          # name or index; default device if empty
+# output_device = ""
+
+[wake]
+models = ["hey_jarvis"]      # openWakeWord pretrained names or paths to .onnx/.tflite
+threshold = 0.5
+inference_framework = "onnx"
+
+[vad]
+backend = "webrtc"           # webrtc | energy  (TODO: silero via onnxruntime)
+aggressiveness = 2           # webrtc 0..3
+energy_threshold = 500       # energy backend: RMS of int16 samples
+silence_ms = 800             # trailing silence that ends an utterance
+min_speech_ms = 250
+pre_roll_ms = 300
+no_speech_timeout_s = 6
+
+[stt]
+model = "small"              # tiny | base | small | medium | path; "base" for weaker CPUs
+device = "cpu"
+compute_type = "int8"
+language = "ru"              # empty = auto-detect
+beam_size = 1
+unload_after_s = 300         # free RAM after inactivity (0 = never)
+
+[tts]
+model = "ru_RU-irina-medium.onnx"   # Piper voice (+ .onnx.json next to it), relative to models dir
+length_scale = 1.0
+unload_after_s = 600

@@ -1,0 +1,64 @@
+using System.Text.Json;
+
+namespace VoiceAssistant.Core.Modules;
+
+/// <summary>One entry of host/modules.json.</summary>
+public sealed class ModuleDefinition
+{
+    public required string Name { get; init; }
+    public string? DisplayName { get; init; }
+    /// <summary>Relative to the modules.json directory.</summary>
+    public string WorkingDirectory { get; init; } = ".";
+    public required string Command { get; init; }
+    public string? CommandWindows { get; init; }
+    public List<string> Args { get; init; } = [];
+    public Dictionary<string, string> Env { get; init; } = [];
+    /// <summary>Kill the process after this many idle seconds; 0 = never.</summary>
+    public int IdleTimeoutSeconds { get; init; } = 300;
+    public bool Autostart { get; init; }
+    /// <summary>Never idle-kill (e.g. Voice while always-on wake word is enabled).</summary>
+    public bool KeepAlive { get; set; }
+    public bool RestartOnCrash { get; init; } = true;
+    public int StartupTimeoutSeconds { get; init; } = 30;
+}
+
+public sealed class ModuleRegistry
+{
+    public int IdleCheckIntervalSeconds { get; init; } = 5;
+    public List<ModuleDefinition> Modules { get; init; } = [];
+
+    /// <summary>Directory of modules.json; relative paths are resolved against it.</summary>
+    public string BaseDirectory { get; private set; } = ".";
+
+    public ModuleDefinition Get(string name) =>
+        Modules.FirstOrDefault(m => m.Name == name) ?? throw new UnknownModuleException($"Unknown module '{name}'");
+
+    public static ModuleRegistry Load(string path)
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        };
+        var registry = JsonSerializer.Deserialize<ModuleRegistry>(File.ReadAllText(path), options)
+                       ?? throw new InvalidDataException($"Empty module registry: {path}");
+        registry.BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        return registry;
+    }
+
+    /// <summary>VA_MODULES_CONFIG, else the first host/modules.json found walking up from the app directory.</summary>
+    public static string FindConfigPath()
+    {
+        var env = Environment.GetEnvironmentVariable("VA_MODULES_CONFIG");
+        if (!string.IsNullOrEmpty(env)) return env;
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            foreach (var candidate in new[] { Path.Combine(dir.FullName, "modules.json"), Path.Combine(dir.FullName, "host", "modules.json") })
+                if (File.Exists(candidate)) return candidate;
+        }
+        throw new FileNotFoundException("modules.json not found (set VA_MODULES_CONFIG)");
+    }
+}
+
+public sealed class UnknownModuleException(string message) : Exception(message);

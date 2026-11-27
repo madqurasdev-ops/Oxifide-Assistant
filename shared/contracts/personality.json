@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-assistant.local/contracts/personality.json",
+  "title": "Personality module MCP contract v1",
+  "version": "1.0",
+  "tools": {
+    "health": {
+      "input": {},
+      "output": "common.healthResult"
+    },
+    "persona.get": {
+      "input": {},
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "system_prompt": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "persona.set": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "system_prompt": {
+            "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "persona.compose": {
+      "input": {
+        "type": "object",
+        "required": [
+          "user_text"
+        ],
+        "properties": {
+          "user_text": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "object"
+          },
+          "memories": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/memoryHit"
+            }
+          },
+          "locale": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "system"
+        ],
+        "properties": {
+          "system": {
+            "type": "string"
+          },
+          "style_hints": {
+            "type": "string"
+          },
+          "safety_prefix": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "persona.reset": {
+      "input": {},
+      "output": {
+        "type": "object"
+      }
+    }
+  },
+  "notifications": {
+    "notifications/personality/changed": {
+      "payload": {}
+    }
+  },
+  "resources": [
+    "persona://current"
+  ]
+}
