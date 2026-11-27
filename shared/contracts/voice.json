@@ -274,7 +274,7 @@
       "process": "voice-heavy"
     },
     "speak": {
-      "description": "Синтезировать и проиграть текст; возвращается по окончании или после speak.stop. interrupt=true — сначала оборвать текущую речь. voice/speed в v1 игнорируются (один голос Piper из voice.toml).",
+      "description": "Синтезировать и проиграть текст; возвращается по окончании или после speak.stop. interrupt=true — сначала оборвать текущую речь. speed — множитель темпа (дефолт 1.0; null/0 трактуются как 1.0; значения ниже 0.25 поднимаются до 0.25; верхняя граница модулем не ограничивается). На Piper скорость задаётся как length_scale = tts.length_scale / max(0.25, speed); на XTTS speak.speed умножается на [tts.xtts] speed (дефолт 1.0). Параметр voice в v1 игнорируется: движок берётся из env VA_TTS_ENGINE (auto|xtts|piper, приоритет над [tts] engine в voice.toml) или из конфига; референс клона — env VA_VOICE_REF (приоритет над [tts.xtts] reference).",
       "origin": "§7",
       "status": "implemented",
       "input": {
@@ -288,14 +288,16 @@
               "string",
               "null"
             ],
-            "default": null
+            "default": null,
+            "description": "В v1 игнорируется. Активный голос/движок задаются VA_TTS_ENGINE / voice.toml и VA_VOICE_REF, см. voice.list."
           },
           "speed": {
             "type": [
               "number",
               "null"
             ],
-            "default": null
+            "default": null,
+            "description": "Множитель темпа. Дефолт 1.0 (null/0 → 1.0). Нижняя граница 0.25. Верхняя граница модулем не ограничивается."
           },
           "interrupt": {
             "type": "boolean",
@@ -349,7 +351,7 @@
       "process": "voice-heavy"
     },
     "voice.list": {
-      "description": "Локальные голоса TTS (файлы *.onnx в каталоге моделей).",
+      "description": "Локальные голоса TTS. Piper: файлы *.onnx с соседним *.onnx.json в каталоге моделей. Если движок не piper и задан референс голоса (env VA_VOICE_REF приоритетнее [tts.xtts] reference), первым элементом идёт {\"id\": \"xtts-clone\", \"path\": <спецификация референса>, \"current\": <XTTS сейчас активен>}.",
       "origin": "§7",
       "status": "implemented",
       "input": {
@@ -377,7 +379,8 @@
               "required": [
                 "id"
               ]
-            }
+            },
+            "description": "Список голосов. id=xtts-clone — zero-shot клон по референсу из VA_VOICE_REF (файл, папка wav/flac/ogg/mp3 без подпапок, или несколько путей через os.pathsep); остальные id — stem файлов Piper *.onnx."
           }
         },
         "required": [
@@ -420,6 +423,68 @@
           },
           "models_dir": {
             "type": "string"
+          },
+          "tts": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Состояние TTS-движка (XTTS-v2 / Piper). Ключ отдаёт реализация с фасадом TextToSpeech.info(); в сборках без него поля нет. Не входит в required.",
+            "properties": {
+              "engine_requested": {
+                "enum": [
+                  "auto",
+                  "xtts",
+                  "piper"
+                ],
+                "description": "Запрошенный движок: env VA_TTS_ENGINE (алиасы xtts-v2/xtts_v2 → xtts) приоритетнее [tts] engine; дефолт auto. Неизвестное значение env не роняет модуль — остаётся конфиг."
+              },
+              "engine_active": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Имя загруженного бэкенда: xtts, piper или null, если ещё не загружен."
+              },
+              "fallback": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Причина автоматического перехода на Piper; null, если фолбэка не было.",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "no_reference",
+                      "coqui_tts_missing",
+                      "no_cuda",
+                      "xtts_model_missing",
+                      "xtts_load_failed",
+                      "xtts_failed"
+                    ],
+                    "description": "no_reference — нет референса; coqui_tts_missing — нет пакета coqui-tts; no_cuda — device=auto/cuda, а torch без CUDA; xtts_model_missing — нет файлов модели; xtts_load_failed — ошибка загрузки; xtts_failed — сбой во время синтеза (текущее и оставшиеся предложения договаривает Piper). no_cuda и coqui_tts_missing запоминаются на жизнь процесса."
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "ts": {
+                    "type": "number",
+                    "description": "Unix time в секундах (time.time()), не ISO-8601."
+                  }
+                }
+              },
+              "reference_set": {
+                "type": "boolean",
+                "description": "Задан ли референс (VA_VOICE_REF или [tts.xtts] reference), без проверки существования файлов."
+              },
+              "backend": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Детали активного бэкенда после загрузки, иначе null. Piper: model, sample_rate, pid (null если in-process). XTTS: pid, device, gpu, latents, ref_seconds, references, model_dir, load_s."
+              }
+            }
           }
         }
       },
@@ -647,6 +712,40 @@
               "stopped"
             ],
             "x-extension": true
+          }
+        }
+      },
+      "process": "voice-heavy"
+    },
+    "notifications/voice/tts_fallback": {
+      "origin": "extension",
+      "status": "implemented",
+      "description": "Деградация XTTS→Piper: синтез продолжается запасным движком. Это не ошибка — notifications/voice/error остаётся planned и предназначен для реальных сбоев. Поля согласованы с notifications/brain/provider_fallback (from/to/reason). reason совпадает с models.status.tts.fallback.code; message — с fallback.message.",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Движок, с которого ушли. Сейчас всегда xtts."
+          },
+          "to": {
+            "type": "string",
+            "description": "Движок, на который перешли. Сейчас всегда piper."
+          },
+          "reason": {
+            "enum": [
+              "no_reference",
+              "coqui_tts_missing",
+              "no_cuda",
+              "xtts_model_missing",
+              "xtts_load_failed",
+              "xtts_failed"
+            ],
+            "description": "Машиночитаемый код, тот же что models.status.tts.fallback.code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Человекочитаемое пояснение (fallback.message)."
           }
         }
       },

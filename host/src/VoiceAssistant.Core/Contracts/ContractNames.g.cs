@@ -49,6 +49,7 @@ public static class VoiceEvents
     public const string FinalTranscript = "voice/final_transcript";
     public const string TtsAudioEnd = "voice/tts_audio_end";
     public const string TtsAudioStart = "voice/tts_audio_start";
+    public const string TtsFallback = "voice/tts_fallback";
     public const string Vad = "voice/vad";
     public const string Wake = "voice/wake";
 }
