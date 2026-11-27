@@ -47,10 +47,65 @@ class SttSettings:
 
 
 @dataclass
+class XttsSettings:
+    """XTTS-v2 zero-shot voice clone (coqui-tts, idiap fork). Runs in a child process: see tts_xtts.py."""
+    model_dir: str = "xtts_v2"            # config.json + model.pth + vocab.json; relative to models dir
+    reference: str = ""                   # file, folder or list joined by os.pathsep; env VA_VOICE_REF wins
+    language: str = "ru"
+    device: str = "auto"                  # auto (CUDA, else fall back to Piper) | cuda | cpu (slow, for tests)
+    python: str = ""                      # interpreter for the worker; empty = the one running va-voice
+    cache_dir: str = ""                   # speaker-latents cache; empty = <models dir>/../cache/xtts-latents
+    temperature: float = 0.7
+    repetition_penalty: float = 5.0
+    top_k: int = 50
+    top_p: float = 0.85
+    length_penalty: float = 1.0
+    speed: float = 1.0
+    enable_text_splitting: bool = False   # we split into sentences ourselves (streaming)
+    stream: bool = True                   # inference_stream inside a sentence: first audio sooner
+    stream_chunk_size: int = 20
+    gpt_cond_len: int = 30                # seconds of reference used for GPT latents
+    gpt_cond_chunk_len: int = 6           # latents averaged over chunks of this length
+    max_ref_length: int = 30              # seconds per clip
+    ref_sample_rate: int = 22050
+    ref_trim_db: float = 40.0             # silence below peak-40 dB is trimmed at edges / long pauses shortened
+    load_timeout_s: float = 300.0
+    use_deepspeed: bool = False
+
+
+@dataclass
 class TtsSettings:
-    model: str = "ru_RU-irina-medium.onnx"
+    model: str = "ru_RU-denis-medium.onnx"   # Piper voice (+ .onnx.json next to it), relative to models dir
     length_scale: float = 1.0
     unload_after_s: float = 600.0
+    engine: str = "auto"                  # auto (xtts if possible, else piper) | xtts | piper
+    max_sentence_chars: int = 180         # XTTS ru limit is 182 chars per chunk
+    piper_process: bool = True            # Piper in a worker process: unload really frees its RAM
+    pronunciations: dict[str, str] = field(default_factory=dict)  # [tts.pronunciations] "ВДНХ" = "Вэ-Дэ-Эн-Ха"
+    xtts: XttsSettings = field(default_factory=XttsSettings)
+
+    def __post_init__(self) -> None:
+        if isinstance(self.xtts, dict):  # [tts.xtts] table from voice.toml
+            self.xtts = XttsSettings(**self.xtts)
+        self.engine = normalize_tts_engine(self.engine)
+        if self.engine not in TTS_ENGINES:
+            raise ValueError(f"tts.engine must be one of {TTS_ENGINES}, got {self.engine!r}")
+        if env := os.environ.get("VA_TTS_ENGINE", "").strip():  # env (.env / host settings) beats voice.toml
+            engine = normalize_tts_engine(env)
+            if engine in TTS_ENGINES:
+                self.engine = engine
+            else:  # a typo in .env must not kill the voice module
+                print(f"va_voice: VA_TTS_ENGINE={env!r} is not one of {TTS_ENGINES}; using {self.engine!r}",
+                      file=sys.stderr)
+
+
+TTS_ENGINES = ("auto", "xtts", "piper")
+_TTS_ALIASES = {"xtts-v2": "xtts", "xtts_v2": "xtts", "xttsv2": "xtts", "coqui": "xtts", "piper-tts": "piper"}
+
+
+def normalize_tts_engine(value: str) -> str:
+    v = (value or "").strip().lower()
+    return _TTS_ALIASES.get(v, v)
 
 
 @dataclass

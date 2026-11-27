@@ -83,11 +83,12 @@ def create_app(engine: VoiceEngine | None = None) -> Any:
     async def speak(ctx: Context, text: str, voice: str | None = None, speed: float | None = None,
                     interrupt: bool = False) -> dict[str, Any]:
         """Synthesize and play text; returns when playback ends or speak.stop is called.
-        interrupt=true stops current speech first. voice/speed are ignored in v1 (one Piper voice from voice.toml)."""
+        interrupt=true stops current speech first. speed scales the tempo; voice is ignored in v1
+        (engine from voice.toml / VA_TTS_ENGINE: XTTS-v2 clone or Piper fallback)."""
         if interrupt:
             eng.stop_speaking()
         emit = _emitter(ctx)
-        return await anyio.to_thread.run_sync(lambda: eng.speak(text, emit))
+        return await anyio.to_thread.run_sync(lambda: eng.speak(text, emit, speed))
 
     @mcp.tool(name="speak.stop")
     async def speak_stop() -> dict[str, Any]:

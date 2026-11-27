@@ -7,7 +7,7 @@ TTS **Piper**. Все тяжёлые пакеты — extras и ленивые �
 ```bash
 uv venv .venv -p 3.11 && uv pip install -p .venv -e '.[all,dev]'   # Python 3.11: tflite-runtime для openWakeWord
 cp voice.example.toml voice.toml
-# Piper-голос: https://huggingface.co/rhasspy/piper-voices → ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx(+.json)
+# Модели TTS (Piper ru_RU-denis-medium, XTTS-v2): python scripts/fetch_voice_models.py --piper [--xtts]; см. docs/TTS.md
 #   в $VA_MODELS_DIR (по умолчанию ~/.local/share/voice-assistant/models)
 VOICE_AUDIO_BACKEND=null .venv/bin/python -m va_voice   # без микрофона/динамиков (для разработки)
 ```

@@ -15,7 +15,7 @@ from .config import SAMPLE_RATE, VoiceConfig
 from .lazy import LazyComponent
 from .segmenter import SegState, UtteranceSegmenter
 from .stt import SpeechToText
-from .tts import TextToSpeech, write_wav
+from .tts import TextToSpeech, play_pipelined, write_wav
 from .vad import Vad, build_vad
 from .wake import WakeWordDetector
 
@@ -86,6 +86,7 @@ class VoiceEngine:
             "stt_model": self.cfg.stt.model,
             "tts_model": self.cfg.tts.model,
             "models_dir": str(self.cfg.models_dir),
+            "tts": self.tts.info() if hasattr(self.tts, "info") else None,
         }
 
     # --- listening ---
@@ -182,21 +183,41 @@ class VoiceEngine:
         self._stop_speaking.set()
         return running
 
-    def speak(self, text: str, emit: Emit | None = None) -> dict[str, Any]:
+    def speak(self, text: str, emit: Emit | None = None, speed: float | None = None) -> dict[str, Any]:
+        """Sentence-streamed TTS: the first sentence plays while the next ones are synthesized."""
         emit = emit or (lambda e, d: None)
         uid = uuid.uuid4().hex
         with self._speak_lock:
             self._stop_speaking.clear()
             self.activity = "synthesizing"
-            try:
-                pcm, rate = self.tts.synthesize(text)
+            fallbacks: list[Any] = []  # MCP notifications can only be sent from this (anyio worker) thread
+            tts: Any = self.tts
+            tts.on_fallback = fallbacks.append
+
+            def flush_fallbacks() -> None:
+                while fallbacks:
+                    fb = fallbacks.pop(0)
+                    # contract has no dedicated event yet: voice/error {code, message} (proposal: voice/tts_fallback)
+                    emit("voice/error", {"code": f"tts_fallback.{fb.code}", "message": f"TTS -> Piper: {fb.message}"})
+
+            def started() -> None:
                 self.activity = "speaking"
+                flush_fallbacks()
                 emit("voice/tts_audio_start", {"utterance_id": uid})
-                finished = self._speaker.play(pcm, rate, self._stop_speaking)
-                status = "done" if finished else "stopped"
+
+            try:
+                if hasattr(tts, "stream"):
+                    tts.get()  # load (or fall back) here so a fallback event goes out before audio
+                    flush_fallbacks()
+                    chunks = tts.stream(text, self._stop_speaking, speed)
+                else:  # any object with synthesize(text) -> (pcm, rate)
+                    chunks = iter([tts.synthesize(text)])
+                status, seconds = play_pipelined(chunks, self._speaker, self._stop_speaking, on_start=started)
+                flush_fallbacks()
                 emit("voice/tts_audio_end", {"utterance_id": uid, "status": status})
-                return {"utterance_id": uid, "status": status, "duration_s": round(len(pcm) / 2 / rate, 2)}
+                return {"utterance_id": uid, "status": status, "duration_s": seconds}
             finally:
+                tts.on_fallback = None
                 self.activity = "idle"
 
     def voices(self) -> list[dict[str, Any]]:
@@ -204,7 +225,14 @@ class VoiceEngine:
         current = self.cfg.resolve_model(self.cfg.tts.model)
         found = sorted(p for p in self.cfg.models_dir.glob("**/*.onnx") if p.with_name(p.name + ".json").exists()) \
             if self.cfg.models_dir.exists() else []
-        return [{"id": p.stem, "path": str(p), "current": p == current} for p in found]
+        info = self.tts.info() if hasattr(self.tts, "info") else {}
+        xtts_active = info.get("engine_active") == "xtts"
+        voices = [{"id": p.stem, "path": str(p), "current": p == current and not xtts_active} for p in found]
+        if self.cfg.tts.engine != "piper" and info.get("reference_set"):  # zero-shot clone from VA_VOICE_REF
+            from .refaudio import reference_spec
+            voices.insert(0, {"id": "xtts-clone", "path": reference_spec(self.cfg.tts.xtts.reference),
+                              "current": xtts_active})
+        return voices
 
     def synthesize_to_file(self, text: str, path: str) -> dict[str, Any]:
         pcm, rate = self.tts.synthesize(text)
