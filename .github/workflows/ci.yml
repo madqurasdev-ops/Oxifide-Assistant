@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
       - name: check_contracts --static (files vs ARCHITECTURE §7, generated files, host call sites, module sources)
         run: python scripts/check_contracts.py --static
       - name: checker self-tests
@@ -33,7 +33,7 @@ jobs:
           dotnet-version: "8.0.x"
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: modules/*/pyproject.toml
       - name: Module venvs for host integration tests (real personality + memory MCP servers)
@@ -55,14 +55,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Project canon: Python 3.11 for every module (requires-python ">=3.11,<3.12").
           - module: voice
-            python: "3.11"   # openWakeWord -> tflite-runtime has no Linux wheels for Python >= 3.12
+            python: "3.11"
           - module: personality
-            python: "3.12"
+            python: "3.11"
           - module: brain
-            python: "3.12"
+            python: "3.11"
           - module: memory
-            python: "3.12"
+            python: "3.11"
     steps:
       - uses: actions/checkout@v4
       - name: Module project must exist

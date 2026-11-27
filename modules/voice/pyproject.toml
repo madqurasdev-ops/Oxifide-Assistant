@@ -2,7 +2,7 @@
 name = "va-voice"
 version = "0.1.0"
 description = "Voice assistant: Voice module (wake-word, VAD, STT, TTS) as an MCP server"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.12"
 dependencies = ["mcp>=1.9"]   # heavy libs are optional and imported lazily
 
 [project.optional-dependencies]

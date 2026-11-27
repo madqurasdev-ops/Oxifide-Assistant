@@ -2,7 +2,7 @@
 name = "va-personality"
 version = "0.1.0"
 description = "Voice assistant: Personality module (persona, prompt composition) as an MCP server"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.12"
 dependencies = ["mcp>=1.9"]
 
 [project.optional-dependencies]
