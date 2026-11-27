@@ -50,7 +50,7 @@ class NowPlaying:
         return d
 
 
-class MusicBackend(abc.ABC):
+class MusicBackend(abc.ABC):  # noqa: B024 - every operation has a "not supported" default
     name: str = "base"
     capabilities: frozenset[str] = frozenset()
 

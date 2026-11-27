@@ -15,7 +15,6 @@ class MusicConfig:
     dotyfi_app_ids: tuple[str, ...] = ("dotify", "dotyfi")
     # smtc backend: prefer a session whose app id matches this; empty = Windows "current" session.
     smtc_app: str = ""
-    # keys backend: which SMTC-less fallback to use for "pause" (toggle is the only thing a key can do).
     timeout_s: float = 5.0
 
 

@@ -49,10 +49,12 @@ class MediaKeysBackend(MusicBackend):
         if query or uri:
             raise NotSupported(self.name, "play_query" if query else "play_uri",
                                "медиаклавиши не умеют искать треки")
-        return self._key(VK_MEDIA_PLAY_PAUSE, note="play/pause — одна клавиша-переключатель; если музыка уже играла, она встанет на паузу")
+        return self._key(VK_MEDIA_PLAY_PAUSE,
+                         note="play/pause — одна клавиша-переключатель; если музыка уже играла, она встанет на паузу")
 
     async def pause(self) -> dict[str, Any]:
-        return self._key(VK_MEDIA_PLAY_PAUSE, note="play/pause — одна клавиша-переключатель; если музыка уже стояла, она запустится")
+        return self._key(VK_MEDIA_PLAY_PAUSE,
+                         note="play/pause — одна клавиша-переключатель; если музыка уже стояла, она запустится")
 
     async def next(self) -> dict[str, Any]:
         return self._key(VK_MEDIA_NEXT_TRACK)

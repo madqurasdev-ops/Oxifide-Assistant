@@ -67,7 +67,9 @@ async def test_dotyfi_targets_only_dotify_session():
                   "position_s": 42.0, "app": "com.dotify.app"}
     r = await b.play()
     assert r["accepted"] and r["status"] == "playing" and dot.log == ["play"] and other.log == []
-    await b.next(); await b.prev(); await b.pause()
+    await b.next()
+    await b.prev()
+    await b.pause()
     assert dot.log == ["play", "next", "prev", "pause"]
 
 

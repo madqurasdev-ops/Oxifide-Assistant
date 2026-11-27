@@ -7,8 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from . import __version__
-from .backends import (BackendUnavailable, DotyfiBackend, MediaKeysBackend, MusicBackend, NotSupported,
-                       SmtcBackend, StubBackend)
+from .backends import BackendUnavailable, DotyfiBackend, MediaKeysBackend, MusicBackend, NotSupported, SmtcBackend, StubBackend
 from .config import MusicConfig
 
 log = logging.getLogger("va_music")

@@ -82,7 +82,10 @@ async def test_media_keys_send_expected_vks():
     sent = []
     k = MediaKeysBackend(sender=sent.append)
     assert (await k.probe())[0]
-    await k.play(); await k.pause(); await k.next(); await k.prev()
+    await k.play()
+    await k.pause()
+    await k.next()
+    await k.prev()
     assert sent == [0xB3, 0xB3, 0xB0, 0xB1]
     with pytest.raises(NotSupported):
         await k.play(query="кино")

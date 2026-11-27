@@ -63,6 +63,8 @@ jobs:
             python: "3.11"
           - module: memory
             python: "3.11"
+          - module: music
+            python: "3.11"
     steps:
       - uses: actions/checkout@v4
       - name: Module project must exist

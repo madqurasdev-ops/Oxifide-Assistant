@@ -52,6 +52,18 @@
       "autostart": false,
       "restartOnCrash": true,
       "startupTimeoutSeconds": 30
+    },
+    {
+      "name": "music",
+      "displayName": "Музыка",
+      "workingDirectory": "../modules/music",
+      "command": ".venv/bin/python",
+      "commandWindows": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "va_music"],
+      "idleTimeoutSeconds": 120,
+      "autostart": false,
+      "restartOnCrash": true,
+      "startupTimeoutSeconds": 20
     }
   ]
 }

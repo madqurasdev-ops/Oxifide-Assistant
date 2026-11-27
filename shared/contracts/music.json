@@ -3,13 +3,18 @@
   "$id": "https://voice-assistant.local/contracts/music.json",
   "title": "Music module MCP contract v1",
   "version": "1.0",
+  "module": "music",
+  "serverName": "va-music",
   "description": "Управление плеером DotyFi (Dotify, dotify.fun) и любым плеером с медиасессией Windows. Backend выбирается VA_MUSIC_BACKEND=auto|dotyfi|smtc|keys|stub. Все tools (кроме health) возвращают конверт {ok, supported, backend, error?}; отсутствие возможности у backend — это ok=false, supported=false, а не isError.",
-  "processes": [
-    "music"
-  ],
   "tools": {
     "health": {
-      "input": {},
+      "description": "Общий tool всех модулей (§7): жив ли процесс, версия, RSS + активный backend, его capabilities и результат проверки кандидатов.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "allOf": [
           {
@@ -63,15 +68,27 @@
       }
     },
     "play": {
-      "description": "Без аргументов — продолжить. query/uri — запустить трек (только backend с capability play_query/play_uri; иначе supported=false).",
+      "description": "Без аргументов — продолжить воспроизведение. query/uri — запустить трек (только backend с capability play_query/play_uri, сейчас stub; иначе supported=false).",
+      "origin": "extension",
+      "status": "implemented",
       "input": {
         "type": "object",
         "properties": {
           "query": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Название/исполнитель."
           },
           "uri": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "URI трека backend."
           }
         }
       },
@@ -163,7 +180,13 @@
       }
     },
     "pause": {
-      "input": {},
+      "description": "Пауза. У backend keys — клавиша-переключатель VK_MEDIA_PLAY_PAUSE (см. note).",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "required": [
@@ -252,7 +275,13 @@
       }
     },
     "next": {
-      "input": {},
+      "description": "Следующий трек.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "required": [
@@ -341,7 +370,13 @@
       }
     },
     "prev": {
-      "input": {},
+      "description": "Предыдущий трек.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "required": [
@@ -430,6 +465,9 @@
       }
     },
     "search": {
+      "description": "Поиск по каталогу плеера. У dotyfi/smtc/keys — supported=false (публичного API поиска нет).",
+      "origin": "extension",
+      "status": "implemented",
       "input": {
         "type": "object",
         "required": [
@@ -502,7 +540,13 @@
       }
     },
     "now_playing": {
-      "input": {},
+      "description": "Что играет: status, track, position_s, app (SMTC app id).",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "required": [
@@ -576,7 +620,6 @@
     }
   },
   "notifications": {},
-  "resources": [],
   "env": {
     "VA_MUSIC_BACKEND": "auto (Windows: dotyfi → smtc → keys; иначе stub) | dotyfi | smtc | keys | stub",
     "VA_MUSIC_DOTYFI_APP_IDS": "подстроки SMTC SourceAppUserModelId плеера DotyFi, по умолчанию 'dotify,dotyfi'",

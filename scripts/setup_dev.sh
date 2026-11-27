@@ -21,6 +21,7 @@ make_venv() {  # dir python_version extras
 make_venv "$ROOT/modules/brain" 3.11 dev
 make_venv "$ROOT/modules/personality" 3.11 dev
 make_venv "$ROOT/modules/memory" 3.11 dev
+make_venv "$ROOT/modules/music" 3.11 dev
 # Project canon: Python 3.11 for every module (openWakeWord/tflite-runtime has no Linux wheels for >= 3.12).
 make_venv "$ROOT/modules/voice" 3.11 "$VOICE_EXTRAS"
 echo "Done. Run tests: scripts/test_all.sh"
