@@ -39,7 +39,7 @@ jobs:
         run: |
           python -m pip install uv
           bash scripts/setup_dev.sh
-      - name: check_contracts (runtime: start every module server, compare tools/list with shared/contracts)
+      - name: "check_contracts (runtime: start every module server, compare tools/list with shared/contracts)"
         run: python scripts/check_contracts.py
       - name: Restore, build, test
         run: |
