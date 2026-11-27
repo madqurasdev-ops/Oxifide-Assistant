@@ -1,0 +1,16 @@
+# Garbage words for the Vosk grammar wake-word mode (one or more per line, '#' = comment).
+# A grammar of only ["артём", "[unk]"] forces almost any speech onto "артём" (measured: 11-12/40 false alarms
+# on held-out phrases). Frequent words + acoustically close words absorb other speech: 2/40 false alarms,
+# 15/16 detections (see docs/WAKE-ARTEM.md). Words missing from the model vocabulary are ignored by Vosk.
+и в не на я быть он с что а по это
+она этот к но они мы как из у который то за
+свой весь год от так о для ты же все тот мочь
+вы человек такой его сказать только или ещё бы себя один уже
+до время если сам когда другой вот говорить наш мой знать стать
+при чтобы дело жизнь кто первый очень два день её новый рука
+даже во со раз где там под можно ну какой после их
+работа без самый потом надо хотеть ли слово идти большой должен место
+иметь ничто да привет пока слушай эй включи выключи музыку час погода
+спасибо хорошо давай сделай открой скажи артемида артерия артист артиллерия атом тёма
+тема темно арбуз артишок подъём объём приём заём артель арсенал артур антон
+артемий ртуть ателье атлет автор

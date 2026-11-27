@@ -8,7 +8,9 @@ dependencies = ["mcp>=1.9"]   # heavy libs are optional and imported lazily
 [project.optional-dependencies]
 audio = ["sounddevice>=0.4", "numpy>=1.24"]
 vad = ["webrtcvad-wheels>=2.0.11"]
-wake = ["openwakeword>=0.6"]
+wake = ["vosk>=0.3.45"]                                              # v1 default: always-on «Артём» (voice-wake)
+wake-sherpa = ["sherpa-onnx>=1.10", "sentencepiece>=0.2", "numpy>=1.24"]  # alternative, lighter; v2 fine-tuned KWS
+wake-oww = ["openwakeword>=0.6"]                                      # optional, ~145 MB on import
 stt = ["faster-whisper>=1.0"]
 tts = ["piper-tts>=1.2"]
 all = ["va-voice[audio,vad,wake,stt,tts]"]
@@ -16,6 +18,7 @@ dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 va-voice = "va_voice.server:main"
+va-voice-wake = "va_voice.wake_server:main"
 
 [build-system]
 requires = ["hatchling"]
