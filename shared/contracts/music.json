@@ -1,0 +1,586 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-assistant.local/contracts/music.json",
+  "title": "Music module MCP contract v1",
+  "version": "1.0",
+  "description": "Управление плеером DotyFi (Dotify, dotify.fun) и любым плеером с медиасессией Windows. Backend выбирается VA_MUSIC_BACKEND=auto|dotyfi|smtc|keys|stub. Все tools (кроме health) возвращают конверт {ok, supported, backend, error?}; отсутствие возможности у backend — это ok=false, supported=false, а не isError.",
+  "processes": [
+    "music"
+  ],
+  "tools": {
+    "health": {
+      "input": {},
+      "output": {
+        "allOf": [
+          {
+            "$ref": "common.json#/$defs/healthResult"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "backend": {
+                "type": "string"
+              },
+              "requested": {
+                "type": "string"
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "play",
+                    "resume",
+                    "pause",
+                    "next",
+                    "prev",
+                    "search",
+                    "play_query",
+                    "play_uri",
+                    "now_playing"
+                  ]
+                }
+              },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "play": {
+      "description": "Без аргументов — продолжить. query/uri — запустить трек (только backend с capability play_query/play_uri; иначе supported=false).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "supported",
+          "backend"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "false = активный backend не умеет эту операцию (error.code=not_supported)"
+          },
+          "backend": {
+            "enum": [
+              "dotyfi",
+              "smtc",
+              "keys",
+              "stub"
+            ]
+          },
+          "error": {
+            "$ref": "common.json#/$defs/error",
+            "description": "code: not_supported | unavailable | timeout"
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "плеер принял команду (SMTC); для keys всегда true — без обратной связи"
+          },
+          "status": {
+            "enum": [
+              "playing",
+              "paused",
+              "stopped",
+              "unknown"
+            ]
+          },
+          "track": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "album": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  },
+                  "duration_s": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app": {
+            "type": "string",
+            "description": "SMTC SourceAppUserModelId"
+          },
+          "sent": {
+            "type": "string",
+            "description": "keys: какая клавиша VK_MEDIA_* отправлена"
+          },
+          "note": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean",
+            "description": "play с query/uri: найден ли трек"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "pause": {
+      "input": {},
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "supported",
+          "backend"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "false = активный backend не умеет эту операцию (error.code=not_supported)"
+          },
+          "backend": {
+            "enum": [
+              "dotyfi",
+              "smtc",
+              "keys",
+              "stub"
+            ]
+          },
+          "error": {
+            "$ref": "common.json#/$defs/error",
+            "description": "code: not_supported | unavailable | timeout"
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "плеер принял команду (SMTC); для keys всегда true — без обратной связи"
+          },
+          "status": {
+            "enum": [
+              "playing",
+              "paused",
+              "stopped",
+              "unknown"
+            ]
+          },
+          "track": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "album": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  },
+                  "duration_s": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app": {
+            "type": "string",
+            "description": "SMTC SourceAppUserModelId"
+          },
+          "sent": {
+            "type": "string",
+            "description": "keys: какая клавиша VK_MEDIA_* отправлена"
+          },
+          "note": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean",
+            "description": "play с query/uri: найден ли трек"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "next": {
+      "input": {},
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "supported",
+          "backend"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "false = активный backend не умеет эту операцию (error.code=not_supported)"
+          },
+          "backend": {
+            "enum": [
+              "dotyfi",
+              "smtc",
+              "keys",
+              "stub"
+            ]
+          },
+          "error": {
+            "$ref": "common.json#/$defs/error",
+            "description": "code: not_supported | unavailable | timeout"
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "плеер принял команду (SMTC); для keys всегда true — без обратной связи"
+          },
+          "status": {
+            "enum": [
+              "playing",
+              "paused",
+              "stopped",
+              "unknown"
+            ]
+          },
+          "track": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "album": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  },
+                  "duration_s": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app": {
+            "type": "string",
+            "description": "SMTC SourceAppUserModelId"
+          },
+          "sent": {
+            "type": "string",
+            "description": "keys: какая клавиша VK_MEDIA_* отправлена"
+          },
+          "note": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean",
+            "description": "play с query/uri: найден ли трек"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "prev": {
+      "input": {},
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "supported",
+          "backend"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "false = активный backend не умеет эту операцию (error.code=not_supported)"
+          },
+          "backend": {
+            "enum": [
+              "dotyfi",
+              "smtc",
+              "keys",
+              "stub"
+            ]
+          },
+          "error": {
+            "$ref": "common.json#/$defs/error",
+            "description": "code: not_supported | unavailable | timeout"
+          },
+          "accepted": {
+            "type": "boolean",
+            "description": "плеер принял команду (SMTC); для keys всегда true — без обратной связи"
+          },
+          "status": {
+            "enum": [
+              "playing",
+              "paused",
+              "stopped",
+              "unknown"
+            ]
+          },
+          "track": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "album": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  },
+                  "duration_s": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "app": {
+            "type": "string",
+            "description": "SMTC SourceAppUserModelId"
+          },
+          "sent": {
+            "type": "string",
+            "description": "keys: какая клавиша VK_MEDIA_* отправлена"
+          },
+          "note": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean",
+            "description": "play с query/uri: найден ли трек"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "search": {
+      "input": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "supported",
+          "backend"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "false = активный backend не умеет эту операцию (error.code=not_supported)"
+          },
+          "backend": {
+            "enum": [
+              "dotyfi",
+              "smtc",
+              "keys",
+              "stub"
+            ]
+          },
+          "error": {
+            "$ref": "common.json#/$defs/error",
+            "description": "code: not_supported | unavailable | timeout"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "artist": {
+                  "type": "string"
+                },
+                "album": {
+                  "type": "string"
+                },
+                "uri": {
+                  "type": "string"
+                },
+                "duration_s": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "now_playing": {
+      "input": {},
+      "output": {
+        "type": "object",
+        "required": [
+          "ok",
+          "supported",
+          "backend"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "supported": {
+            "type": "boolean",
+            "description": "false = активный backend не умеет эту операцию (error.code=not_supported)"
+          },
+          "backend": {
+            "enum": [
+              "dotyfi",
+              "smtc",
+              "keys",
+              "stub"
+            ]
+          },
+          "error": {
+            "$ref": "common.json#/$defs/error",
+            "description": "code: not_supported | unavailable | timeout"
+          },
+          "status": {
+            "enum": [
+              "playing",
+              "paused",
+              "stopped",
+              "unknown"
+            ]
+          },
+          "track": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "album": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  },
+                  "duration_s": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position_s": {
+            "type": "number"
+          },
+          "app": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "notifications": {},
+  "resources": [],
+  "env": {
+    "VA_MUSIC_BACKEND": "auto (Windows: dotyfi → smtc → keys; иначе stub) | dotyfi | smtc | keys | stub",
+    "VA_MUSIC_DOTYFI_APP_IDS": "подстроки SMTC SourceAppUserModelId плеера DotyFi, по умолчанию 'dotify,dotyfi'",
+    "VA_MUSIC_SMTC_APP": "smtc: предпочитаемое приложение (подстрока app id), пусто = текущая сессия Windows",
+    "VA_MUSIC_TIMEOUT_S": "таймаут вызовов WinRT, по умолчанию 5"
+  }
+}
