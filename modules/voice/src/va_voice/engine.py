@@ -197,8 +197,9 @@ class VoiceEngine:
             def flush_fallbacks() -> None:
                 while fallbacks:
                     fb = fallbacks.pop(0)
-                    # contract has no dedicated event yet: voice/error {code, message} (proposal: voice/tts_fallback)
-                    emit("voice/error", {"code": f"tts_fallback.{fb.code}", "message": f"TTS -> Piper: {fb.message}"})
+                    # No contract event for this yet (voice/error is "planned"): reported via models.status -> tts.fallback.
+                    # Docking point: emit voice/error {code: "tts_fallback.<code>", message} once the contract allows it.
+                    log.warning("speak: TTS fell back to Piper (%s): %s", fb.code, fb.message)
 
             def started() -> None:
                 self.activity = "speaking"

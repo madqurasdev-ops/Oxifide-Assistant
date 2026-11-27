@@ -235,7 +235,7 @@ def test_stop_interrupts_queue(tmp_path):
     assert len([1 for _, ev, *_ in log if ev == "start"]) < 30
 
 
-def test_voice_engine_speak_emits_fallback_and_stops(tmp_path):
+def test_voice_engine_speak_reports_fallback_and_stops(tmp_path):
     cfg = cfg_with(tmp_path)  # auto, no reference -> piper
     eng = VoiceEngine(cfg)
     eng.tts, _ = make_tts(cfg)
@@ -244,9 +244,9 @@ def test_voice_engine_speak_emits_fallback_and_stops(tmp_path):
     res = eng.speak("Привет, путник. Как дела наверху?", emit=lambda e, d: events.append((e, d)))
     assert res["status"] == "done"
     names = [e for e, _ in events]
-    assert names == ["voice/error", "voice/tts_audio_start", "voice/tts_audio_end"]
-    assert events[0][1]["code"] == "tts_fallback.no_reference"
-    assert events[1][1]["utterance_id"] == events[2][1]["utterance_id"] == res["utterance_id"]
+    assert names == ["voice/tts_audio_start", "voice/tts_audio_end"]
+    assert events[0][1]["utterance_id"] == events[1][1]["utterance_id"] == res["utterance_id"]
+    assert eng.status()["tts"]["fallback"]["code"] == "no_reference"
     assert eng.status()["tts"]["engine_active"] == "piper"
     threading.Timer(0.1, eng.stop_speaking).start()
     assert eng.speak(" ".join(["Длинная фраза для остановки."] * 40))["status"] == "stopped"
