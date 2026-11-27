@@ -61,7 +61,7 @@ class FastEmbedEmbedder:
             try:
                 from fastembed import TextEmbedding
             except ImportError as e:
-                raise RuntimeError("embedding.mode=fastembed needs `pip install va-personality[fastembed]`") from e
+                raise RuntimeError("embedding.mode=fastembed needs `pip install va-memory[fastembed]`") from e
             self._model = TextEmbedding(self.model_name)
         return [list(map(float, v)) for v in self._model.embed(texts)]
 

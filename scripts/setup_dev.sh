@@ -20,6 +20,7 @@ make_venv() {  # dir python_version extras
 
 make_venv "$ROOT/modules/brain" 3.12 dev
 make_venv "$ROOT/modules/personality" 3.12 dev
+make_venv "$ROOT/modules/memory" 3.12 dev
 # openWakeWord depends on tflite-runtime, which has no Linux wheels for Python >= 3.12.
 make_venv "$ROOT/modules/voice" 3.11 "$VOICE_EXTRAS"
 echo "Done. Run tests: scripts/test_all.sh"

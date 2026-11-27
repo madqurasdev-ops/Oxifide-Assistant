@@ -1,12 +1,11 @@
 [project]
 name = "va-personality"
 version = "0.1.0"
-description = "Voice assistant: Personality module (persona, vector memory, summarization) as an MCP server"
+description = "Voice assistant: Personality module (persona, prompt composition) as an MCP server"
 requires-python = ">=3.11"
 dependencies = ["mcp>=1.9"]
 
 [project.optional-dependencies]
-fastembed = ["fastembed>=0.3"]   # optional local embedding model
 dev = ["pytest>=8"]
 
 [project.scripts]

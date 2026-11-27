@@ -1,0 +1,15 @@
+# Copy to memory.toml (or point MEMORY_CONFIG to it).
+
+[memory]
+# db_path = "~/.local/share/voice-assistant/memory.sqlite3"   # default: $VA_DATA_DIR/memory.sqlite3
+recent_messages = 12      # last N unsummarized messages returned by get_session (verbatim prompt window)
+summarize_after = 24      # unsummarized messages in a session before needs_summary=true
+keep_recent = 8           # newest messages that are never summarized
+top_k = 4                 # default k for search
+min_score = 0.25          # cosine threshold for search hits
+embed_turns = true        # also store each (user, assistant) pair as a searchable "episode" memory
+
+[embedding]
+mode = "local-hash"       # local-hash (v1 default, 0 deps) | fastembed | external (vectors from brain.embed via the host)
+# hash_dim = 256
+# fastembed_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"

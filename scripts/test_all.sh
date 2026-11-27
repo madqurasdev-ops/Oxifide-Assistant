@@ -2,7 +2,7 @@
 # Python unit tests, MCP contract check, host build + integration tests.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-for m in brain personality voice; do
+for m in brain personality memory voice; do
   echo "==> pytest modules/$m"
   (cd "$ROOT/modules/$m" && .venv/bin/pytest -q)
 done

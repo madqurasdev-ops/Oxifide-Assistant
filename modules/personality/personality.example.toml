@@ -10,15 +10,4 @@ system_prompt = """Ты — {name}, голосовой ассистент-ком
 Язык ответа: {language}. Стиль: {style}.
 Не выдумывай факты о пользователе; если не знаешь — спроси."""
 
-[memory]
-# db_path = "~/.local/share/voice-assistant/personality.sqlite3"   # default: $VA_DATA_DIR/personality.sqlite3
-recent_messages = 12      # last N unsummarized messages go to the prompt verbatim
-summarize_after = 24      # unsummarized messages in a session before a summarize_request is issued
-keep_recent = 8           # newest messages that are never summarized
-top_k = 4                 # memories retrieved per request
-min_score = 0.25          # cosine threshold for retrieved memories
-embed_turns = true        # also store each (user, assistant) turn as a searchable memory
-
-[embedding]
-mode = "local-hash"       # local-hash | fastembed | external (vectors from Brain.embed via the host)
-# fastembed_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# Память ([memory], [embedding]) переехала в modules/memory (memory.example.toml).
