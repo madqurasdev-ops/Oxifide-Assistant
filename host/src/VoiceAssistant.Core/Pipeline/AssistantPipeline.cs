@@ -20,9 +20,10 @@ public sealed class PipelineOptions
 }
 
 /// <summary>
-/// v1 conversation flow, entirely host-driven (modules never call each other):
-/// wake → STT (Voice.listen) → Personality.build_context → Brain.chat → Personality.remember
-/// (→ Brain.summarize → Personality.apply_summary) → Voice.speak.
+/// v1 conversation flow, entirely host-driven (modules never call each other, ARCHITECTURE §6):
+/// wake → Voice listen.start → [Memory get_session + search + get_profile] → Personality persona.compose
+/// → Brain complete → Voice speak; in the background Memory ingest ×2 (→ summarize_now → Brain complete
+/// → Memory upsert_summary).
 /// </summary>
 public sealed class AssistantPipeline
 {
@@ -53,17 +54,18 @@ public sealed class AssistantPipeline
 
     private void OnModuleNotification(string module, McpNotification n)
     {
-        if (module != ModuleNames.Voice || !n.TryGetModuleEvent(out var ev, out _)) return;
+        if (module != ModuleNames.Voice || !n.TryGetModuleEvent(out var ev, out var payload)) return;
         switch (ev)
         {
-            case VoiceEvents.WakeDetected:
-            case VoiceEvents.SpeechStarted:
+            case VoiceEvents.Wake:
                 SetState(AssistantState.Listening);
                 break;
-            case VoiceEvents.SpeechEnded:
-                SetState(AssistantState.Thinking);
+            case VoiceEvents.Vad:
+                var speech = payload.ValueKind == System.Text.Json.JsonValueKind.Object
+                             && payload.TryGetProperty("state", out var st) && st.GetString() == "speech";
+                SetState(speech ? AssistantState.Listening : AssistantState.Thinking);
                 break;
-            case VoiceEvents.SpeakingStarted:
+            case VoiceEvents.TtsAudioStart:
                 SetState(AssistantState.Speaking);
                 break;
         }
@@ -80,8 +82,8 @@ public sealed class AssistantPipeline
             LineAdded?.Invoke(new ChatLine("user", text, DateTimeOffset.Now));
             SetState(AssistantState.Thinking);
 
-            var context = await BuildContextAsync(text, ct);
-            var reply = await _modules.CallAsync<ChatResult>(ModuleNames.Brain, BrainTools.Chat, new
+            var context = await ComposeAsync(text, ct);
+            var reply = await _modules.CallAsync<CompleteResult>(ModuleNames.Brain, BrainTools.Complete, new
             {
                 messages = context.Messages,
                 temperature = context.ChatOptions?.Temperature,
@@ -112,20 +114,53 @@ public sealed class AssistantPipeline
         }
     }
 
-    private async Task<BuildContextResult> BuildContextAsync(string text, CancellationToken ct)
+    private sealed record Composed(List<ChatMessage> Messages, ChatOptions? ChatOptions);
+
+    /// <summary>Memory reads are optional for a turn: on failure answer without them.</summary>
+    private async Task<T?> TryMemoryAsync<T>(string what, Func<Task<T>> call)
     {
         try
         {
-            // TODO(Стыковщик): embedding.mode=external → first Brain.embed([text]) and pass
-            // query_embedding = { space, vector } here.
-            return await _modules.CallAsync<BuildContextResult>(ModuleNames.Personality, PersonalityTools.BuildContext,
-                new { user_text = text, session_id = Options.SessionId }, Options.ToolTimeout, ct);
+            return await call();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Degrade gracefully: answer without persona/memory rather than not at all.
-            ErrorOccurred?.Invoke($"Личность недоступна, отвечаю без контекста: {ex.Message}");
-            return new BuildContextResult([new ChatMessage("user", text)], null);
+            ErrorOccurred?.Invoke($"Память недоступна ({what}): {ex.Message}");
+            return default;
+        }
+    }
+
+    private async Task<Composed> ComposeAsync(string text, CancellationToken ct)
+    {
+        // TODO(Стыковщик): embedding.mode=external → first Brain embed([text]) and pass
+        // query_embedding = { space, vector } to Memory search.
+        var sessionTask = TryMemoryAsync("get_session", () => _modules.CallAsync<SessionResult>(ModuleNames.Memory,
+            MemoryTools.GetSession, new { session_id = Options.SessionId }, Options.ToolTimeout, ct));
+        var searchTask = TryMemoryAsync("search", () => _modules.CallAsync<SearchResult>(ModuleNames.Memory,
+            MemoryTools.Search, new { query = text }, Options.ToolTimeout, ct));
+        var profileTask = TryMemoryAsync("get_profile", () => _modules.CallAsync<System.Text.Json.JsonElement?>(
+            ModuleNames.Memory, MemoryTools.GetProfile, null, Options.ToolTimeout, ct));
+        await Task.WhenAll(sessionTask, searchTask, profileTask);
+        var session = sessionTask.Result;
+        var history = session?.Messages ?? [];
+        try
+        {
+            var c = await _modules.CallAsync<ComposeResult>(ModuleNames.Personality, PersonalityTools.PersonaCompose, new
+            {
+                user_text = text,
+                profile = profileTask.Result,
+                memories = searchTask.Result?.Hits,
+                summary = session?.Summary?.Text,
+                history,
+            }, Options.ToolTimeout, ct);
+            if (c.Messages is { Count: > 0 } msgs) return new Composed(msgs, c.ChatOptions);
+            return new Composed([new ChatMessage("system", c.System), .. history, new ChatMessage("user", text)], c.ChatOptions);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Degrade gracefully: answer without persona rather than not at all.
+            ErrorOccurred?.Invoke($"Личность недоступна, отвечаю без персоны: {ex.Message}");
+            return new Composed([.. history, new ChatMessage("user", text)], null);
         }
     }
 
@@ -133,28 +168,42 @@ public sealed class AssistantPipeline
     {
         try
         {
-            var r = await _modules.CallAsync<RememberResult>(ModuleNames.Personality, PersonalityTools.Remember,
-                new { user_text = userText, assistant_text = assistantText, session_id = Options.SessionId },
-                Options.ToolTimeout);
-            if (r.SummarizeRequest is { } req)
-            {
-                var s = await _modules.CallAsync<SummarizeResult>(ModuleNames.Brain, BrainTools.Summarize, new
-                {
-                    messages = req.Messages,
-                    instruction = req.Instruction,
-                    max_words = req.MaxWords,
-                    language = req.Language,
-                }, Options.ChatTimeout);
-                await _modules.CallAsync(ModuleNames.Personality, PersonalityTools.ApplySummary,
-                    new { request_id = req.RequestId, summary = s.Summary }, Options.ToolTimeout);
-            }
-            // TODO(Стыковщик): embedding.mode=external → for r.EmbedRequests (and apply_summary's):
-            // Brain.embed(texts) → Personality.store_embeddings(items, space).
+            var ts = DateTimeOffset.UtcNow.ToString("o");
+            await _modules.CallAsync<IngestResult>(ModuleNames.Memory, MemoryTools.Ingest,
+                new { role = "user", text = userText, session_id = Options.SessionId, ts }, Options.ToolTimeout);
+            var r = await _modules.CallAsync<IngestResult>(ModuleNames.Memory, MemoryTools.Ingest,
+                new { role = "assistant", text = assistantText, session_id = Options.SessionId }, Options.ToolTimeout);
+            if (r.NeedsSummary) await SummarizeAsync();
+            // TODO(Стыковщик): embedding.mode=external → for r.EmbedRequests (and upsert_summary's):
+            // Brain embed(texts) → Memory store_embeddings(items, space).
         }
         catch (Exception ex)
         {
             ErrorOccurred?.Invoke($"Память: {ex.Message}");
         }
+    }
+
+    /// <summary>§7.4: summarization is orchestrated by the host (Memory never calls the Brain).</summary>
+    private async Task SummarizeAsync()
+    {
+        var req = await _modules.CallAsync<SummarizeNowResult>(ModuleNames.Memory, MemoryTools.SummarizeNow,
+            new { session_id = Options.SessionId }, Options.ToolTimeout);
+        if (!req.NeedsLlm || string.IsNullOrWhiteSpace(req.Prompt)) return;
+        var s = await _modules.CallAsync<CompleteResult>(ModuleNames.Brain, BrainTools.Complete, new
+        {
+            system = req.System,
+            messages = new[] { new ChatMessage("user", req.Prompt!) },
+            max_tokens = req.MaxTokens,
+            temperature = 0.2,
+        }, Options.ChatTimeout);
+        await _modules.CallAsync<UpsertSummaryResult>(ModuleNames.Memory, MemoryTools.UpsertSummary, new
+        {
+            session_id = req.SessionId,
+            text = s.Text,
+            request_id = req.RequestId,
+            covers_from = req.CoversFrom,
+            covers_to = req.CoversTo,
+        }, Options.ToolTimeout);
     }
 
     public async Task SpeakAsync(string text, CancellationToken ct = default)
@@ -191,7 +240,7 @@ public sealed class AssistantPipeline
         finally
         {
             _modules.SetKeepAlive(ModuleNames.Voice, false);
-            _ = _modules.CallAsync(ModuleNames.Voice, VoiceTools.CancelListen, null, Options.ToolTimeout);
+            _ = _modules.CallAsync(ModuleNames.Voice, VoiceTools.ListenStop, null, Options.ToolTimeout);
             SetState(AssistantState.Idle);
         }
     }
@@ -201,11 +250,12 @@ public sealed class AssistantPipeline
         try
         {
             if (!waitForWake) SetState(AssistantState.Listening);
-            var r = await _modules.CallAsync<ListenResult>(ModuleNames.Voice, VoiceTools.Listen, new
+            // §7: followup=false → wait for the wake word first (v1: inside the same voice process).
+            var r = await _modules.CallAsync<ListenResult>(ModuleNames.Voice, VoiceTools.ListenStart, new
             {
-                wait_for_wake = waitForWake,
-                wake_timeout_s = (double?)null,
-                max_utterance_s = Options.MaxUtterance.TotalSeconds,
+                followup = !waitForWake,
+                timeout_ms = (int?)null,
+                max_utterance_ms = (int)Options.MaxUtterance.TotalMilliseconds,
             }, timeout: null, ct);
             if (r.Status == "ok" && !string.IsNullOrWhiteSpace(r.Text))
                 await HandleUserTextAsync(r.Text!, speak: true, ct);
@@ -225,7 +275,7 @@ public sealed class AssistantPipeline
     }
 
     public Task StopSpeakingAsync() =>
-        _modules.CallAsync(ModuleNames.Voice, VoiceTools.StopSpeaking, null, Options.ToolTimeout);
+        _modules.CallAsync(ModuleNames.Voice, VoiceTools.SpeakStop, null, Options.ToolTimeout);
 
     private void Fail(Exception ex)
     {
