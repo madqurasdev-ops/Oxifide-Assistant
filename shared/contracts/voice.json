@@ -3,28 +3,40 @@
   "$id": "https://voice-assistant.local/contracts/voice.json",
   "title": "Voice module MCP contract v1",
   "version": "1.0",
+  "module": "voice",
+  "serverName": "va-voice",
   "processes": [
     "voice-wake",
     "voice-heavy"
   ],
+  "x-v1-note": "В v1 один процесс va-voice реализует оба subset'а (wake + heavy): listen.start с followup=false сам ждёт wake-word. Разделение на voice-wake/voice-heavy и tools wake.* — задача Основного кодера (wake-word).",
   "tools": {
     "health": {
-      "process": "both",
-      "input": {},
-      "output": "common.healthResult"
-    },
-    "wake.set_enabled": {
-      "process": "voice-wake",
+      "description": "Общий tool всех модулей (§7): жив ли процесс, версия, RSS.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "enabled"
-        ],
+        "properties": {}
+      },
+      "output": {
+        "$ref": "common.json#/$defs/healthResult"
+      }
+    },
+    "wake.set_enabled": {
+      "description": "Включить/выключить always-on wake-word.",
+      "origin": "§7",
+      "status": "planned",
+      "input": {
+        "type": "object",
         "properties": {
           "enabled": {
             "type": "boolean"
           }
-        }
+        },
+        "required": [
+          "enabled"
+        ]
       },
       "output": {
         "type": "object",
@@ -33,21 +45,24 @@
             "type": "boolean"
           }
         }
-      }
+      },
+      "process": "voice-wake",
+      "owner": "Основной кодер (wake-word)"
     },
     "wake.set_phrase": {
-      "process": "voice-wake",
+      "description": "Сменить фразу активации (если движок умеет).",
+      "origin": "§7",
+      "status": "planned",
       "input": {
         "type": "object",
-        "required": [
-          "phrase"
-        ],
         "properties": {
           "phrase": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           }
-        }
+        },
+        "required": [
+          "phrase"
+        ]
       },
       "output": {
         "type": "object",
@@ -59,11 +74,18 @@
             "type": "boolean"
           }
         }
-      }
+      },
+      "process": "voice-wake",
+      "owner": "Основной кодер (wake-word)"
     },
     "wake.status": {
-      "process": "voice-wake",
-      "input": {},
+      "description": "Статус wake-word.",
+      "origin": "§7",
+      "status": "planned",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -80,43 +102,100 @@
             "type": "string"
           }
         }
-      }
+      },
+      "process": "voice-wake",
+      "owner": "Основной кодер (wake-word)"
     },
     "listen.start": {
-      "process": "voice-heavy",
+      "description": "Записать одну фразу до тишины (VAD) и распознать её. followup=false — сначала ждать wake-word (v1: в этом же процессе); followup=true — слушать сразу, без wake (окно после wake / push-to-talk). Блокирует до конца фразы; отмена — listen.stop.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
         "properties": {
           "timeout_ms": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0,
-            "default": 20000
+            "default": null,
+            "description": "Сколько ждать wake-word (followup=false); null — без ограничения."
           },
           "language": {
-            "type": "string",
-            "default": "auto"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "auto|ru|en|…; null/auto — из voice.toml или автоопределение."
           },
           "followup": {
             "type": "boolean",
-            "default": true
+            "default": false
+          },
+          "max_utterance_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 15000,
+            "x-extension": true
           }
         }
       },
       "output": {
         "type": "object",
-        "required": [
-          "utterance_id"
-        ],
         "properties": {
           "utterance_id": {
             "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "no_speech",
+              "timeout",
+              "cancelled"
+            ],
+            "x-extension": true
+          },
+          "text": {
+            "type": "string",
+            "x-extension": true
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-extension": true
+          },
+          "duration_s": {
+            "type": "number",
+            "x-extension": true
+          },
+          "wake_word": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-extension": true
           }
-        }
-      }
+        },
+        "required": [
+          "utterance_id",
+          "status"
+        ]
+      },
+      "process": "voice-heavy",
+      "x-v1-note": "§7 возвращает только utterance_id; v1 сразу кладёт транскрипт в ответ (экономит вызов). transcribe(utterance_id) повторно распознаёт сохранённую фразу."
     },
     "listen.stop": {
-      "process": "voice-heavy",
-      "input": {},
+      "description": "Прервать идущий listen.start.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -124,23 +203,382 @@
             "type": "boolean"
           }
         }
-      }
+      },
+      "process": "voice-heavy"
     },
     "transcribe": {
-      "process": "voice-heavy",
-      "description": "Финализировать уже буферизованную фразу. Raw PCM через MCP не передаётся.",
+      "description": "Распознать уже записанную фразу по utterance_id (аудио хранится в модуле, raw PCM через MCP не передаётся). Расширение v1: path — распознать аудиофайл на диске (отладка/смоук без микрофона). Нужно одно из двух.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "utterance_id"
-        ],
         "properties": {
           "utterance_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
           }
         }
       },
       "output": {
+        "type": "object",
+        "properties": {
+          "utterance_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "duration_s": {
+            "type": "number",
+            "x-extension": true
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "process": "voice-heavy"
+    },
+    "speak": {
+      "description": "Синтезировать и проиграть текст; возвращается по окончании или после speak.stop. interrupt=true — сначала оборвать текущую речь. voice/speed в v1 игнорируются (один голос Piper из voice.toml).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "voice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null
+          },
+          "interrupt": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "utterance_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "stopped"
+            ],
+            "x-extension": true
+          },
+          "duration_s": {
+            "type": "number",
+            "x-extension": true
+          }
+        },
+        "required": [
+          "utterance_id"
+        ]
+      },
+      "process": "voice-heavy"
+    },
+    "speak.stop": {
+      "description": "Оборвать воспроизведение.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          }
+        }
+      },
+      "process": "voice-heavy"
+    },
+    "voice.list": {
+      "description": "Локальные голоса TTS (файлы *.onnx в каталоге моделей).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "voices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "current": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "voices"
+        ]
+      },
+      "process": "voice-heavy"
+    },
+    "models.status": {
+      "description": "Какие модели/компоненты загружены, активность, конфиг (бывш. status).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "activity": {
+            "type": "string"
+          },
+          "loaded": {
+            "type": "object"
+          },
+          "audio_backend": {
+            "type": "string"
+          },
+          "wake_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stt_model": {
+            "type": "string"
+          },
+          "tts_model": {
+            "type": "string"
+          },
+          "models_dir": {
+            "type": "string"
+          }
+        }
+      },
+      "process": "voice-heavy"
+    },
+    "models.preload": {
+      "description": "Заранее загрузить компоненты: wake, vad, stt, tts (по умолчанию все). Бывш. preload.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "components": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "enum": [
+                "wake",
+                "vad",
+                "stt",
+                "tts"
+              ]
+            },
+            "default": null
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "description": "как models.status"
+      },
+      "process": "voice-heavy"
+    },
+    "models.unload": {
+      "description": "Выгрузить компоненты из памяти (по умолчанию все). Бывш. unload.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "components": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "enum": [
+                "wake",
+                "vad",
+                "stt",
+                "tts"
+              ]
+            },
+            "default": null
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "description": "как models.status"
+      },
+      "process": "voice-heavy"
+    },
+    "speak.to_file": {
+      "description": "TTS в WAV-файл без воспроизведения (отладка). Бывш. synthesize_to_file.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "path"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "duration_s": {
+            "type": "number"
+          }
+        }
+      },
+      "process": "voice-heavy"
+    }
+  },
+  "notifications": {
+    "$wire": "v1: события §7 доставляются стандартным MCP notifications/message (level=info), data = JSON {\"event\": \"<имя без префикса notifications/>\", ...payload}. Пример: notifications/voice/wake → data.event = \"voice/wake\". Собственные методы notifications/* без низкоуровневого API официальный Python SDK слать не умеет; хост разбирает data.event (McpNotification.TryGetModuleEvent).",
+    "notifications/voice/wake": {
+      "status": "implemented",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "ts": {
+            "$ref": "common.json#/$defs/iso8601"
+          },
+          "phrase": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          }
+        }
+      },
+      "description": "Сработал wake-word (v1: внутри listen.start с followup=false).",
+      "process": "voice-wake"
+    },
+    "notifications/voice/error": {
+      "status": "planned",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "process": "both"
+    },
+    "notifications/voice/vad": {
+      "status": "implemented",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "enum": [
+              "speech",
+              "silence"
+            ]
+          },
+          "utterance_id": {
+            "type": "string"
+          },
+          "duration_s": {
+            "type": "number",
+            "x-extension": true
+          }
+        }
+      },
+      "process": "voice-heavy"
+    },
+    "notifications/voice/partial_transcript": {
+      "status": "planned",
+      "payload": {
         "type": "object",
         "properties": {
           "utterance_id": {
@@ -151,138 +589,90 @@
           },
           "language": {
             "type": "string"
-          },
-          "confidence": {
-            "type": "number"
-          }
-        }
-      }
-    },
-    "speak": {
-      "process": "voice-heavy",
-      "input": {
-        "type": "object",
-        "required": [
-          "text"
-        ],
-        "properties": {
-          "text": {
-            "type": "string"
-          },
-          "voice": {
-            "type": "string"
-          },
-          "speed": {
-            "type": "number",
-            "minimum": 0.5,
-            "maximum": 2.0,
-            "default": 1.0
-          },
-          "interrupt": {
-            "type": "boolean",
-            "default": true
           }
         }
       },
-      "output": {
+      "process": "voice-heavy"
+    },
+    "notifications/voice/final_transcript": {
+      "status": "implemented",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "utterance_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "process": "voice-heavy"
+    },
+    "notifications/voice/tts_audio_start": {
+      "status": "implemented",
+      "payload": {
         "type": "object",
         "properties": {
           "utterance_id": {
             "type": "string"
           }
         }
-      }
-    },
-    "speak.stop": {
-      "process": "voice-heavy",
-      "input": {},
-      "output": {
-        "type": "object"
-      }
-    },
-    "voice.list": {
-      "process": "voice-heavy",
-      "input": {},
-      "output": {
-        "type": "object",
-        "properties": {
-          "voices": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          }
-        }
-      }
-    },
-    "models.status": {
-      "process": "voice-heavy",
-      "input": {},
-      "output": {
-        "type": "object"
-      }
-    }
-  },
-  "notifications": {
-    "notifications/voice/wake": {
-      "process": "voice-wake",
-      "payload": {
-        "ts": "iso8601",
-        "phrase": "string",
-        "score": "number"
-      }
-    },
-    "notifications/voice/error": {
-      "process": "both",
-      "payload": {
-        "code": "string",
-        "message": "string"
-      }
-    },
-    "notifications/voice/vad": {
-      "process": "voice-heavy",
-      "payload": {
-        "state": "speech|silence",
-        "utterance_id": "string"
-      }
-    },
-    "notifications/voice/partial_transcript": {
-      "process": "voice-heavy",
-      "payload": {
-        "utterance_id": "string",
-        "text": "string",
-        "language": "string"
-      }
-    },
-    "notifications/voice/final_transcript": {
-      "process": "voice-heavy",
-      "payload": {
-        "utterance_id": "string",
-        "text": "string",
-        "language": "string",
-        "confidence": "number"
-      }
-    },
-    "notifications/voice/tts_audio_start": {
-      "process": "voice-heavy",
-      "payload": {
-        "utterance_id": "string"
-      }
+      },
+      "process": "voice-heavy"
     },
     "notifications/voice/tts_audio_end": {
-      "process": "voice-heavy",
+      "status": "implemented",
       "payload": {
-        "utterance_id": "string"
-      }
+        "type": "object",
+        "properties": {
+          "utterance_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "stopped"
+            ],
+            "x-extension": true
+          }
+        }
+      },
+      "process": "voice-heavy"
+    },
+    "notifications/voice/tts_viseme": {
+      "status": "planned",
+      "payload": {
+        "type": "object"
+      },
+      "process": "voice-heavy"
     }
   },
-  "resources": [
-    "voice://status",
-    "voice://models",
-    "voice://last-utterance/{id}"
-  ],
+  "resources": {
+    "voice://status": {
+      "status": "planned"
+    },
+    "voice://models": {
+      "status": "planned"
+    },
+    "voice://last-utterance/{id}": {
+      "status": "planned"
+    }
+  },
   "audio_channel": {
     "via_mcp": false,
-    "note": "PCM 16 kHz s16le mono идёт по локальному Unix socket / named pipe от voice-wake к voice-heavy. Хост получает только события и текст."
+    "note": "PCM 16 kHz s16le mono идёт по локальному Unix socket / named pipe от voice-wake к voice-heavy (§7.5). Хост получает только события и текст."
   }
 }

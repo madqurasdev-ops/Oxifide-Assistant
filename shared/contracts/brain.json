@@ -3,17 +3,27 @@
   "$id": "https://voice-assistant.local/contracts/brain.json",
   "title": "Brain module MCP contract v1",
   "version": "1.0",
+  "module": "brain",
+  "serverName": "va-brain",
   "tools": {
     "health": {
-      "input": {},
-      "output": "common.healthResult"
-    },
-    "complete": {
+      "description": "Общий tool всех модулей (§7): жив ли процесс, версия, RSS.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "messages"
-        ],
+        "properties": {}
+      },
+      "output": {
+        "$ref": "common.json#/$defs/healthResult"
+      }
+    },
+    "complete": {
+      "description": "Chat completion с фолбэком провайдеров (по умолчанию nvidia → gemini → openrouter). preferred_provider ставит провайдера первым, остальные остаются фолбэком. stream=true в v1 отдаёт тот же итог (дельты — planned). tools в v1 не поддерживаются (ошибка, если не пусто).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
         "properties": {
           "messages": {
             "type": "array",
@@ -22,31 +32,68 @@
             }
           },
           "system": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Добавляется первым system-сообщением."
           },
           "stream": {
             "type": "boolean",
-            "default": true
+            "default": false
           },
           "max_tokens": {
-            "type": "integer",
-            "minimum": 1
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
           },
           "tools": {
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ],
+            "default": null
           },
           "preferred_provider": {
-            "enum": [
-              "nvidia",
-              "gemini",
-              "openrouter",
-              "auto"
-            ]
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "nvidia|gemini|openrouter|auto"
           },
           "request_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Для complete.cancel; если не задан — генерируется."
+          },
+          "temperature": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Модель для провайдера (без фолбэка).",
+            "x-extension": true
           }
-        }
+        },
+        "required": [
+          "messages"
+        ]
       },
       "output": {
         "type": "object",
@@ -64,98 +111,341 @@
             "type": "string"
           },
           "usage": {
-            "type": "object"
+            "type": [
+              "object",
+              "null"
+            ]
           },
           "finish_reason": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "x-extension": true
           }
-        }
+        },
+        "required": [
+          "request_id",
+          "text",
+          "provider",
+          "model"
+        ]
       }
     },
     "complete.cancel": {
+      "description": "Отменить идущий complete по request_id.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "request_id"
-        ],
         "properties": {
           "request_id": {
             "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
           }
         }
       }
     },
     "providers.status": {
-      "input": {},
-      "output": {
-        "type": "object"
-      }
-    },
-    "providers.set_order": {
+      "description": "Публичный статус провайдеров: ключ задан (без значения), cooldown/circuit, last_error. Бывш. list_providers.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "order"
-        ],
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
         "properties": {
           "order": {
             "type": "array",
             "items": {
-              "enum": [
-                "nvidia",
-                "gemini",
-                "openrouter"
-              ]
+              "type": "string"
+            }
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "has_key": {
+                  "type": "boolean"
+                },
+                "embeddings": {
+                  "type": "boolean"
+                },
+                "cooldown_left_s": {
+                  "type": "number"
+                },
+                "circuit": {
+                  "enum": [
+                    "closed",
+                    "open"
+                  ]
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "model": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "providers.set_order": {
+      "description": "Задать порядок фолбэка (подмножество известных провайдеров).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "order"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }
       }
     },
     "models.list": {
+      "description": "Модели, настроенные у провайдеров.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
         "properties": {
           "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "chat",
+                    "embed"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "embed": {
+      "description": "Эмбеддинги с фолбэком (для embedding.mode=external в памяти). Векторы сравнимы только внутри одного space.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "texts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "texts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "vectors": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "space": {
             "type": "string"
+          },
+          "dim": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vectors",
+          "space",
+          "dim"
+        ]
+      }
+    }
+  },
+  "x-v1-note": "summarize удалён: по §7.4 суммаризацию оркестрирует хост (memory.summarize_now → brain.complete → memory.upsert_summary).",
+  "notifications": {
+    "$wire": "v1: события §7 доставляются стандартным MCP notifications/message (level=info), data = JSON {\"event\": \"<имя без префикса notifications/>\", ...payload}. Пример: notifications/voice/wake → data.event = \"voice/wake\". Собственные методы notifications/* без низкоуровневого API официальный Python SDK слать не умеет; хост разбирает data.event (McpNotification.TryGetModuleEvent).",
+    "notifications/brain/delta": {
+      "status": "planned",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notifications/brain/provider_fallback": {
+      "status": "planned",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "v1: фолбэк виден в complete.attempts и в stderr модуля."
+    },
+    "notifications/brain/done": {
+      "status": "planned",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "notifications/brain/error": {
+      "status": "planned",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
           }
         }
       }
     }
   },
-  "notifications": {
-    "notifications/brain/delta": {
-      "payload": {
-        "request_id": "string",
-        "text": "string"
-      }
+  "resources": {
+    "brain://providers": {
+      "status": "planned"
     },
-    "notifications/brain/provider_fallback": {
-      "payload": {
-        "from": "string",
-        "to": "string",
-        "reason": "string"
-      }
-    },
-    "notifications/brain/done": {
-      "payload": {
-        "request_id": "string",
-        "text": "string",
-        "provider": "string",
-        "model": "string",
-        "usage": "object"
-      }
-    },
-    "notifications/brain/error": {
-      "payload": {
-        "request_id": "string",
-        "code": "string",
-        "message": "string",
-        "retryable": "boolean"
-      }
+    "brain://limits": {
+      "status": "planned"
     }
-  },
-  "resources": [
-    "brain://providers",
-    "brain://limits"
-  ]
+  }
 }
