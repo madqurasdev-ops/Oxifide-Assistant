@@ -12,6 +12,7 @@ from ._mcp_compat import ToolError, create_server, expose_errors, health_payload
 from .config import load_config
 from .providers import build_provider
 from .router import AllProvidersFailed, ProviderRouter
+from .skills import brain_status
 
 EXPECTED = (AllProvidersFailed, ValueError, KeyError)
 
@@ -46,12 +47,30 @@ def local_skill_result(messages: list[dict[str, str]], request_id: str | None = 
             "skill": reply.to_dict()}
 
 
+def no_brain_result(router: ProviderRouter, attempts: list[dict[str, Any]],
+                    request_id: str | None = None) -> dict[str, Any]:
+    """complete() result when no LLM could answer: an honest in-character reply instead of a tool error.
+
+    Same shape as a local skill answer (provider="none", skill={name, display, actions}) so the host
+    shows `display` (where to put a key), speaks `text` and does not store the turn in memory.
+    """
+    configured = router.configured()
+    local = {n for n, p in router.providers.items() if getattr(getattr(p, "cfg", None), "is_local", False)}
+    urls = {n: router.providers[n].cfg.base_url for n in local}
+    reply = brain_status.answer(attempts, configured, local, urls)
+    reasons = "; ".join(str(a.get("error")) for a in attempts) or "nothing configured"
+    log.warning("no LLM answered (%s): %s", reply.name, reasons)
+    return {"request_id": request_id or uuid.uuid4().hex, "text": reply.text, "provider": "none", "model": "",
+            "usage": None, "finish_reason": "no_provider", "attempts": attempts, "skill": reply.to_dict()}
+
+
 def create_app(router: ProviderRouter | None = None, local_skills: bool | None = None) -> Any:
     if router is None or local_skills is None:
         cfg = load_config()
         router = router or build_router(cfg)
         local_skills = cfg.local_skills if local_skills is None else local_skills
-    mcp = create_server("va-brain", "Cloud LLMs (NVIDIA, Gemini, OpenRouter) with automatic fallback.")
+    mcp = create_server("va-brain", "LLMs with automatic fallback: NVIDIA, Gemini, OpenRouter (+ optional local Ollama); "
+                                    "local no-LLM skills.")
     running: dict[str, asyncio.Task] = {}
     cancelled: set[str] = set()
 
@@ -73,6 +92,9 @@ def create_app(router: ProviderRouter | None = None, local_skills: bool | None =
         Simple requests (time, date, weekday, timer, calculator) are answered locally without an LLM
         or keys: provider="local", model="skill:<name>" and extension field `skill` = {name, display, actions}.
         A pinned model / preferred provider always goes to the LLM.
+        If no LLM can answer (no keys, local model down, every provider failed) the result is an honest
+        in-character reply with provider="none" and skill.name = brain_not_configured | brain_unavailable —
+        not a tool error.
         """
         if tools:
             raise ValueError("tool calling is not supported in v1 (contract: brain.complete.tools is planned)")
@@ -89,6 +111,8 @@ def create_app(router: ProviderRouter | None = None, local_skills: bool | None =
         running[rid] = task
         try:
             r = await task
+        except AllProvidersFailed as e:
+            return no_brain_result(router, e.attempts, rid)
         except asyncio.CancelledError:
             current = asyncio.current_task()
             if rid in cancelled and not (current and current.cancelling()):

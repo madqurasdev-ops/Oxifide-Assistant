@@ -1,13 +1,27 @@
 # Brain (va-brain)
 
 Облачные LLM с фолбэком: порядок `nvidia → gemini → openrouter` (`order` в `brain.toml` или `BRAIN_PROVIDER_ORDER`).
-Провайдер без ключа пропускается; после 401/403/408/429/5xx/таймаута — `cooldown_s` пауза; ошибка 400 — фолбэк без паузы.
+Провайдер без ключа пропускается; опционально — локальный OpenAI-совместимый `ollama` (см. ниже); после 401/403/408/429/5xx/таймаута — `cooldown_s` пауза; ошибка 400 — фолбэк без паузы.
 
 | Провайдер | API | Ключ (env) |
 |---|---|---|
 | nvidia | OpenAI-совместимый `https://integrate.api.nvidia.com/v1` | `NVIDIA_API_KEY` |
 | gemini | `generativelanguage.googleapis.com/v1beta` (generateContent, batchEmbedContents) | `GEMINI_API_KEY` |
 | openrouter | OpenAI-совместимый `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+
+| ollama (опц.) | OpenAI-совместимый `http://localhost:11434/v1`, ключ не нужен | — (`OLLAMA_API_KEY` только для прокси) |
+
+### Локальная модель (Ollama)
+Выключена по умолчанию. Включить: `BRAIN_OLLAMA=1` в `.env` или `[providers.ollama] enabled = true` в `brain.toml`;
+модель/адрес — `OLLAMA_MODEL`, `OLLAMA_BASE_URL` (или `model`/`base_url` в `brain.toml`). Если `ollama` не указан в `order`,
+он ставится **последним** — облачный порядок NVIDIA → Gemini → OpenRouter не меняется. Перед запросом — быстрая
+проверка `GET /models` (таймаут `probe_timeout_s = 1.5`, результат кэшируется 30 с / 10 с при неудаче), так что
+выключенная Ollama не тормозит ответ. Модели не упаковываются: `ollama pull <модель>` пользователь делает сам.
+
+### Без ключей
+Если ответить некому (нет ключей и нет локальной модели / все провайдеры упали), `complete` не бросает ошибку, а возвращает
+честный ответ Артёма: `provider="none"`, `skill.name = "brain_not_configured" | "brain_unavailable"`,
+`skill.display` — подсказка, куда вписать ключ (секреты из текстов ошибок маскируются). Локальные навыки при этом работают.
 
 ## Tools (контракт `shared/contracts/brain.json`, ARCHITECTURE §7.3)
 | Tool | Вход | Выход |

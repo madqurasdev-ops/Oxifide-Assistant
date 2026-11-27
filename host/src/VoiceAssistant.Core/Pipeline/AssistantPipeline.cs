@@ -123,12 +123,7 @@ public sealed class AssistantPipeline
             SetState(AssistantState.Thinking);
 
             var context = await ComposeAsync(text, ct);
-            var reply = await _modules.CallAsync<BrainReply>(ModuleNames.Brain, BrainTools.Complete, new
-            {
-                messages = context.Messages,
-                temperature = context.ChatOptions?.Temperature,
-                max_tokens = context.ChatOptions?.MaxTokens,
-            }, Options.ChatTimeout, ct);
+            var reply = await AskBrainAsync(context, ct);
 
             var spoken = reply.Text;
             if (reply.Skill is { } skill)
@@ -137,7 +132,13 @@ public sealed class AssistantPipeline
                 // out real conversation and trigger summarization for nothing.
                 spoken = ApplySkillActions(skill, reply.Text);
                 var shown = spoken == reply.Text ? skill.Display ?? reply.Text : spoken;
-                LineAdded?.Invoke(new ChatLine("assistant", shown, DateTimeOffset.Now, $"навык · {skill.Name}"));
+                var meta = skill.Name switch
+                {
+                    "brain_not_configured" => "Мозги не настроены",
+                    "brain_unavailable" => "Мозги недоступны",
+                    _ => $"навык · {skill.Name}",
+                };
+                LineAdded?.Invoke(new ChatLine("assistant", shown, DateTimeOffset.Now, meta));
             }
             else
             {
@@ -165,6 +166,35 @@ public sealed class AssistantPipeline
             _turnGate.Release();
         }
     }
+
+    /// <summary>Spoken when the Brain module itself fails (cannot start, crashed, timed out).</summary>
+    public const string BrainDownText = "Мозги сейчас не отвечают. Что случилось — написал во вкладке «Статус».";
+
+    /// <summary>
+    /// brain.complete; a module failure becomes an in-character reply (marked as skill brain_unavailable,
+    /// so it is not remembered) and the technical reason goes to ErrorOccurred instead of the chat.
+    /// "No keys" is handled inside the Brain module itself (provider "none", skill brain_not_configured).
+    /// </summary>
+    private async Task<BrainReply> AskBrainAsync(Composed context, CancellationToken ct)
+    {
+        try
+        {
+            return await _modules.CallAsync<BrainReply>(ModuleNames.Brain, BrainTools.Complete, new
+            {
+                messages = context.Messages,
+                temperature = context.ChatOptions?.Temperature,
+                max_tokens = context.ChatOptions?.MaxTokens,
+            }, Options.ChatTimeout, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var why = ex is OperationCanceledException or TimeoutException ? "нет ответа (таймаут)" : ex.Message;
+            ErrorOccurred?.Invoke($"Мозги: {why}");
+            return new BrainReply(BrainDownText, "none", "", null,
+                new LocalSkillInfo("brain_unavailable", BrainDownText, null));
+        }
+    }
+
 
     private sealed record Composed(List<ChatMessage> Messages, ChatOptions? ChatOptions);
 

@@ -26,3 +26,12 @@ base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 model = "meta-llama/llama-3.3-70b-instruct:free"
 # embed_model = ""        # OpenRouter: leave empty if no embedding model is available on your plan
+
+# Optional local OpenAI-compatible server (Ollama). No key, no bundled models: `ollama pull <model>` yourself.
+# Off by default; if enabled and not in `order`, it is tried LAST. Env: BRAIN_OLLAMA=1, OLLAMA_BASE_URL, OLLAMA_MODEL.
+[providers.ollama]
+kind = "ollama"
+enabled = false
+base_url = "http://localhost:11434/v1"
+model = "qwen2.5:7b-instruct"
+probe_timeout_s = 1.5    # quick reachability check (GET /models) before each chat; cached
