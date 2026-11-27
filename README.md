@@ -48,3 +48,7 @@ dotnet run --project host/src/VoiceAssistant.Host
 
 Кандидаты: always-on wake-word + VAD как крошечный нативный процесс (onnxruntime/ `ort` без Python —
 openWakeWord в Python сам по себе ~145 МБ), аудио-захват/ресемплинг, быстрый векторный поиск при росте памяти.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Model weights and voice data are not part of the repo and keep their own licenses.

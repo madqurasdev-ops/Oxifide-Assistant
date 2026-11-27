@@ -4,7 +4,7 @@
 
 Документ архитектуры: `docs/ARCHITECTURE.md`. Контракты-заготовки: `shared/contracts/`. Код модулей в этом плане ещё не пишется этим поручением — только последующими.
 
-Статус каркаса на 26.11.2026 (Europe/Moscow): документы и скелет контрактов разложены. В workspace уже есть черновой код `modules/brain`, `modules/personality` (память пока внутри него) и зачатки `modules/voice` плюс `shared/contracts/mcp-contracts.json` — P0 обязан это согласовать, а не затереть. Обновление ТЗ: GitHub `<repo-name>`, личность Артёма, локальный TTS-клон, игровые аудио/веса не в git.
+Статус каркаса на 26.11.2026 (Europe/Moscow): документы и скелет контрактов разложены. В workspace уже есть черновой код `modules/brain`, `modules/personality` (память пока внутри него) и зачатки `modules/voice` плюс `shared/contracts/mcp-contracts.json` — P0 обязан это согласовать, а не затереть. Обновление ТЗ: GitHub `Oxifide-Assistant`, личность Артёма, локальный TTS-клон, игровые аудио/веса не в git.
 
 ---
 
