@@ -55,3 +55,21 @@ def test_host_scan_detects_wrong_module_and_literal(tmp_path):
         'await m.CallAsync(ModuleNames.Voice, VoiceTools.WakeStatus, null, t);\n', encoding="utf-8")
     errs = cl.check_host_calls(cl.load_all(), root)
     assert len(errs) == 3, errs
+
+
+def test_new_module_is_discovered_from_its_contract_file(tmp_path):
+    """Adding e.g. modules/music = drop shared/contracts/music.json (+ host/modules.json entry)."""
+    shutil.copytree(cl.ROOT / "shared", tmp_path / "shared")
+    shutil.copytree(cl.ROOT / "docs", tmp_path / "docs")
+    music = {"module": "music", "serverName": "va-music", "version": cl.load_common()["version"], "tools": {
+        "health": {"origin": "§7", "status": "implemented", "input": {"type": "object", "properties": {}}},
+        "play": {"origin": "extension", "status": "implemented",
+                 "input": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}}}
+    import json
+    (tmp_path / "shared/contracts/music.json").write_text(json.dumps(music), encoding="utf-8")
+    assert cl.discover_modules(tmp_path)[-1] == "music"
+    contracts = {**cl.load_all(), "music": music}
+    assert cl.check_architecture(contracts) == []  # not in §7 -> only extension tools (+ health) allowed
+    assert 'public const string Play = "play";' in cl.csharp(contracts, cl.load_common())
+    music["tools"]["play"]["origin"] = "§7"
+    assert any("not described in ARCHITECTURE" in e for e in cl.check_architecture(contracts))

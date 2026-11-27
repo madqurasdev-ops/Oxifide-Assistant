@@ -16,7 +16,30 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACTS_DIR = ROOT / "shared" / "contracts"
-MODULES = ("voice", "personality", "brain", "memory")
+CORE_MODULES = ("voice", "personality", "brain", "memory")  # v1 modules from ARCHITECTURE §7.1–7.4
+
+
+def discover_modules(root: Path = ROOT) -> tuple[str, ...]:
+    """Every shared/contracts/<name>.json with a top-level "module" key is a module contract.
+
+    Adding a module (e.g. music) = add shared/contracts/music.json + host/modules.json entry + modules/music/.
+    """
+    import json as _json
+    found = []
+    for path in sorted((root / "shared" / "contracts").glob("*.json")):
+        if path.name == "mcp-contracts.json":
+            continue
+        try:
+            data = _json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(data, dict) and isinstance(data.get("module"), str):
+            found.append(data["module"])
+    core = [m for m in CORE_MODULES if m in found]
+    return tuple(core + sorted(m for m in found if m not in CORE_MODULES))
+
+
+MODULES = discover_modules()
 STATUSES = {"implemented", "planned"}
 ORIGINS = {"§7", "extension"}
 BUNDLE_PATH = CONTRACTS_DIR / "mcp-contracts.json"
@@ -74,7 +97,7 @@ def validate_files(root: Path = ROOT) -> list[str]:
     common = load_common(root)
     defs = set(common.get("$defs", {}))
     version = common.get("version")
-    for m in MODULES:
+    for m in sorted(set(MODULES) | set(CORE_MODULES), key=lambda x: (x not in CORE_MODULES, x)):
         try:
             c = load_contract(m, root)
         except FileNotFoundError:
@@ -145,10 +168,14 @@ def check_architecture(contracts: dict[str, dict[str, Any]], root: Path = ROOT) 
     arch = architecture_tools(root)
     for m, c in contracts.items():
         in_doc = arch.get(m)
-        if in_doc is None:
-            errors.append(f"{m}: no '### 7.x … (`modules/{m}`)' section in docs/ARCHITECTURE.md")
-            continue
         s7 = {n for n, t in c["tools"].items() if t.get("origin") == "§7"}
+        if in_doc is None:
+            if m in CORE_MODULES:
+                errors.append(f"{m}: no '### 7.x … (`modules/{m}`)' section in docs/ARCHITECTURE.md")
+            elif s7 - {"health"}:
+                errors.append(f"{m}: not described in ARCHITECTURE §7, so only `health` may have origin=§7 "
+                              f"(others: extension): {sorted(s7 - {'health'})}")
+            continue
         ext = {n for n, t in c["tools"].items() if t.get("origin") == "extension"}
         if in_doc - s7:
             errors.append(f"{m}: tools from ARCHITECTURE §7 missing in contract (add as implemented or planned): {sorted(in_doc - s7)}")
