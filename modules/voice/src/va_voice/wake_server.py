@@ -1,12 +1,16 @@
 """voice-wake: the always-on «Артём» process. Light by design: stdlib-only MCP over stdio (no `mcp`/pydantic,
 no torch/numpy for the default Vosk engine), one mic stream, one wake engine.
 
-Flow: listening -> keyword -> event ``voice/wake`` -> (capture_followup) record the command until silence -> event
-``voice/utterance`` {path} -> paused until the host re-arms with ``wake.set_enabled(true)`` (so the assistant's
-own TTS never re-triggers it and only one process holds the mic during a turn).
+Flow: listening -> keyword -> event ``voice/wake`` {ts, phrase, score, utterance_id} -> (capture_followup) record the
+command until silence -> WAV hand-off file (utterances.py) + event ``voice/vad`` {state: "silence", utterance_id,
+duration_s} (duration_s = 0: nothing said) -> paused until the host re-arms with ``wake.set_enabled(true)`` (so the
+assistant's own TTS never re-triggers it and only one process holds the mic during a turn). The host then calls
+``transcribe(utterance_id)`` on the heavy voice process.
 
-Tools (names from shared/contracts voice.json, process voice-wake): health, wake.set_enabled, wake.set_phrase,
-wake.status. Events go out as notifications/message with data = JSON {"event": ...}.
+Contract: shared/contracts/voice.json, process "voice-wake": tools health, wake.set_enabled, wake.set_phrase,
+wake.status (status "planned" in contract v1.0 — flipping them to implemented + a host/modules.json entry is the
+docking step, see docs/WAKE-ARTEM.md). Only implemented events are emitted (voice/wake, voice/vad); errors go to
+stderr and wake.status.error (voice/error is still "planned"). Events: notifications/message, data = {"event": ...}.
 Run: python -m va_voice.wake_server  (env: VOICE_CONFIG, VA_MODELS_DIR, VA_WAKE_ENGINE, VA_WAKE_MODEL,
 VOICE_AUDIO_BACKEND=null|file:<wav>).
 """
@@ -16,19 +20,19 @@ import json
 import logging
 import os
 import sys
-import tempfile
 import threading
 import time
 import uuid
 import wave
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 from . import __version__
 from .audio import BLOCK_BYTES, NullMic, build_audio
 from .config import SAMPLE_RATE, VoiceConfig, load_config
 from .segmenter import SegState, UtteranceSegmenter
+from .utterances import save_utterance
 from .vad import EnergyVad, build_vad
 from .wake_engines import Hit, build_spotter
 
@@ -92,14 +96,6 @@ def mic_factory(cfg: VoiceConfig) -> Callable[[], Any]:
     return factory
 
 
-def write_wav(path: Path, pcm: bytes) -> None:
-    with wave.open(str(path), "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(SAMPLE_RATE)
-        f.writeframes(pcm)
-
-
 class WakeService:
     def __init__(self, cfg: VoiceConfig, emit: Emit, mic: Callable[[], Any] | None = None,
                  spotter_factory: Callable[[VoiceConfig], Any] = build_spotter):
@@ -115,7 +111,6 @@ class WakeService:
         self.state = "off"  # off | listening | capturing | paused | error
         self.error: str | None = None
         self.detections = 0
-        self.out_dir = Path(tempfile.gettempdir()) / "va-voice-wake"
 
     # --- control ---
     def spotter(self) -> Any:
@@ -130,7 +125,7 @@ class WakeService:
                 self.spotter()  # fail fast with a clear message (missing package/model)
             except Exception as e:
                 self.state, self.error = "error", f"{type(e).__name__}: {e}"
-                self.emit("voice/error", {"code": type(e).__name__, "message": str(e)})
+                log.error("wake engine not available: %s", self.error)
                 raise
             self.error = None
             self._armed.set()
@@ -184,7 +179,6 @@ class WakeService:
         except Exception as e:  # mic gone, engine crash: report and stop; host decides (restart / re-arm)
             log.exception("wake loop failed")
             self.state, self.error = "error", f"{type(e).__name__}: {e}"
-            self.emit("voice/error", {"code": type(e).__name__, "message": str(e)})
         finally:
             if self.state != "error":
                 self.state = "off"
@@ -203,8 +197,8 @@ class WakeService:
                 return
             self.detections += 1
             self._armed.clear()  # one-shot: host re-arms after the turn
-            utterance_id = uuid.uuid4().hex[:12]
-            self.emit("voice/wake", {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            utterance_id = uuid.uuid4().hex
+            self.emit("voice/wake", {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
                                      "phrase": hit.phrase, "score": hit.score, "utterance_id": utterance_id})
             if self.cfg.wake.capture_followup:
                 self.state = "capturing"
@@ -232,14 +226,38 @@ class WakeService:
             if block:
                 feed(block)
         if seg.state is SegState.NO_SPEECH or not seg.audio():
-            self.emit("voice/utterance", {"utterance_id": utterance_id, "status": "no_speech", "path": None,
-                                          "duration_s": 0.0})
+            self.emit("voice/vad", {"state": "silence", "utterance_id": utterance_id, "duration_s": 0.0})
             return
-        self.out_dir.mkdir(parents=True, exist_ok=True)
-        path = self.out_dir / f"utt-{utterance_id}.wav"
-        write_wav(path, seg.audio())
-        self.emit("voice/utterance", {"utterance_id": utterance_id, "status": "ok", "path": str(path),
-                                      "duration_s": round(seg.duration_s, 2)})
+        save_utterance(utterance_id, seg.audio(), SAMPLE_RATE)
+        self.emit("voice/vad", {"state": "silence", "utterance_id": utterance_id,
+                                "duration_s": round(seg.duration_s, 2)})
+
+
+def rss_bytes() -> int:
+    """Resident set size without psutil: /proc on Linux, GetProcessMemoryInfo on Windows; 0 if unknown."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            *[(n, ctypes.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize",
+                              "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                              "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]]
+            c = Counters()
+            c.cb = ctypes.sizeof(c)
+            proc = ctypes.windll.kernel32.GetCurrentProcess()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(proc, ctypes.byref(c), c.cb):
+                return int(c.WorkingSetSize)
+        except Exception:  # noqa: BLE001
+            pass
+    return 0
 
 
 class StdioMcpServer:
@@ -278,7 +296,9 @@ class StdioMcpServer:
         svc = self.service
         assert svc is not None
         if name == "health":
-            return {"ok": True, "version": __version__}
+            st = svc.status()
+            detail = f"engine={st['engine']} state={st['state']}" + (f" error={st['error']}" if st["error"] else "")
+            return {"ok": st["state"] != "error", "version": __version__, "rss_bytes": rss_bytes(), "detail": detail}
         if name == "wake.set_enabled":
             return svc.set_enabled(bool(args["enabled"]))
         if name == "wake.set_phrase":
@@ -295,7 +315,7 @@ class StdioMcpServer:
             result: Any = {"protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL_VERSION),
                            "capabilities": {"tools": {}, "logging": {}},
                            "serverInfo": {"name": SERVER_NAME, "version": __version__},
-                           "instructions": "Always-on wake word «Артём»; events voice/wake, voice/utterance."}
+                           "instructions": "Always-on wake word «Артём»; events voice/wake, voice/vad."}
         elif method == "ping":
             result = {}
         elif method == "tools/list":

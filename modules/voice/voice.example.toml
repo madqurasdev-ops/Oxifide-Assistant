@@ -5,10 +5,18 @@ backend = "sounddevice"      # sounddevice | null (silent mic, mute speaker: for
 # input_device = ""          # name or index; default device if empty
 # output_device = ""
 
-[wake]
-models = ["hey_jarvis"]      # openWakeWord pretrained names or paths to .onnx/.tflite
-threshold = 0.5
-inference_framework = "onnx"
+[wake]                       # always-on «Артём»; details and measurements: docs/WAKE-ARTEM.md
+engine = "vosk"              # vosk (v1 default, small-ru grammar) | sherpa (lighter, v2 fine-tuned KWS) | openwakeword
+keywords = ["артём"]         # vosk/sherpa; «артем» (без ё) нет в словаре small-ru
+# threshold =                # default per engine: vosk 0.9 (word confidence) | sherpa 0.25 | openwakeword 0.5
+vosk_model = "vosk-model-small-ru-0.22"   # in models dir; python tools/download_wake_model.py vosk
+vosk_garbage = "builtin"     # filler words in the grammar against false alarms | none | path to a words file
+# sherpa_model = "kws/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16"   # download_wake_model.py sherpa
+# boost = 1.0                # sherpa keywords_score
+# models = ["hey_jarvis"]    # openwakeword only: pretrained names or .onnx/.tflite paths
+enabled_on_start = true      # voice-wake process: listen right after start
+capture_followup = true      # voice-wake: record the command after «Артём» -> transcribe(utterance_id)
+followup_timeout_s = 5.0
 
 [vad]
 backend = "webrtc"           # webrtc | energy  (TODO: silero via onnxruntime)

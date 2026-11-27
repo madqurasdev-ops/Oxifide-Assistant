@@ -13,7 +13,8 @@ import pytest
 from va_voice.audio import BLOCK_BYTES
 from va_voice.config import VadSettings, VoiceConfig, WakeSettings, load_config
 from va_voice.lazy import MissingDependency
-from va_voice.wake_engines import Hit, VoskSpotter, WakeModelMissing, read_words, BUILTIN_GARBAGE
+from va_voice.utterances import load_utterance, save_utterance, utterance_path
+from va_voice.wake_engines import BUILTIN_GARBAGE, Hit, VoskSpotter, WakeModelMissing, read_words
 from va_voice.wake_server import StdioMcpServer, WakeService, apply_env
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "voice.example.toml"
@@ -108,16 +109,27 @@ def wait_for(cond, timeout=5.0):
     return False
 
 
-def test_wake_then_followup_utterance_then_pause_and_rearm(tmp_path):
+@pytest.fixture(autouse=True)
+def utterance_dir(tmp_path, monkeypatch):
+    d = tmp_path / "utt"
+    monkeypatch.setenv("VA_VOICE_UTTERANCE_DIR", str(d))
+    return d
+
+
+def is_end(e, d):
+    return e == "voice/vad" and d.get("state") == "silence"
+
+
+def test_wake_then_followup_utterance_then_pause_and_rearm(utterance_dir):
     events = []
     svc, spot = make_service(events)
-    svc.out_dir = tmp_path
     svc.set_enabled(True)
-    assert wait_for(lambda: any(e == "voice/utterance" for e, _ in events))
+    assert wait_for(lambda: any(is_end(e, d) for e, d in events))
     (e1, wake), (e2, utt) = events[:2]
     assert e1 == "voice/wake" and wake["phrase"] == "артём" and wake["score"] == 0.97
-    assert e2 == "voice/utterance" and utt["status"] == "ok" and utt["utterance_id"] == wake["utterance_id"]
-    assert Path(utt["path"]).exists() and utt["duration_s"] > 0.3
+    assert is_end(e2, utt) and utt["utterance_id"] == wake["utterance_id"] and utt["duration_s"] > 0.3
+    assert (utterance_dir / f"{utt['utterance_id']}.wav").exists()
+    assert load_utterance(utt["utterance_id"])  # what the heavy process reads in transcribe(utterance_id)
     assert wait_for(lambda: svc.status()["state"] == "paused")
     assert svc.status()["listening"] is False and svc.status()["detections"] == 1
     svc.set_enabled(True)  # host re-arms after the turn
@@ -128,10 +140,9 @@ def test_wake_then_followup_utterance_then_pause_and_rearm(tmp_path):
 def test_same_breath_tail_is_used(tmp_path):
     events = []
     svc, _ = make_service(events, speech_blocks=0, tail=LOUD * 6 + SILENCE * 4)
-    svc.out_dir = tmp_path
     svc.set_enabled(True)
-    assert wait_for(lambda: any(e == "voice/utterance" for e, _ in events))
-    assert events[1][1]["status"] == "ok"
+    assert wait_for(lambda: any(is_end(e, d) for e, d in events))
+    assert events[1][1]["duration_s"] > 0
     svc.shutdown()
 
 
@@ -139,9 +150,8 @@ def test_no_followup_speech(tmp_path):
     events = []
     svc, _ = make_service(events, speech_blocks=0, followup_timeout_s=0.3)
     svc.set_enabled(True)
-    assert wait_for(lambda: any(e == "voice/utterance" for e, _ in events))
-    assert events[1][1] == {"utterance_id": events[0][1]["utterance_id"], "status": "no_speech", "path": None,
-                            "duration_s": 0.0}
+    assert wait_for(lambda: any(is_end(e, d) for e, d in events))
+    assert events[1][1] == {"state": "silence", "utterance_id": events[0][1]["utterance_id"], "duration_s": 0.0}
     svc.shutdown()
 
 
@@ -151,7 +161,7 @@ def test_enable_error_is_reported(tmp_path):
     with pytest.raises(WakeModelMissing):
         svc.set_enabled(True)
     assert svc.status()["state"] == "error" and "download_wake_model" in svc.status()["error"]
-    assert events[0][0] == "voice/error"
+    assert events == []  # voice/error is "planned" in the contract: reported via wake.status / health instead
 
 
 def test_stdio_protocol_roundtrip():
@@ -193,7 +203,6 @@ def test_process_is_light_and_speaks_mcp(tmp_path):
         msgs = []
         while not any(m.get("id") == 2 for m in msgs):
             msgs.append(json.loads(p.stdout.readline()))
-        assert any(m.get("method") == "notifications/message" and "voice/error" in m["params"]["data"] for m in msgs)
         status = next(m for m in msgs if m.get("id") == 2)["result"]["structuredContent"]
         assert status["state"] == "error" and "WakeModelMissing" in status["error"]
     finally:
@@ -202,3 +211,40 @@ def test_process_is_light_and_speaks_mcp(tmp_path):
     code = ("import sys, va_voice.wake_server; "
             "print(sorted(m for m in ('mcp', 'pydantic', 'numpy', 'torch') if m in sys.modules))")
     assert subprocess.check_output([sys.executable, "-c", code], text=True).strip() == "[]"
+
+
+CONTRACT = Path(__file__).resolve().parents[3] / "shared" / "contracts" / "voice.json"
+
+
+@pytest.mark.skipif(not CONTRACT.exists(), reason="shared/contracts not in this checkout")
+def test_wake_tools_match_contract_voice_wake_process():
+    """va-voice-wake registers exactly the voice.json tools of process "voice-wake" (+ health), same inputs."""
+    contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    want = {n: t for n, t in contract["tools"].items() if t.get("process") == "voice-wake" or n == "health"}
+    got = {t["name"]: t["inputSchema"] for t in StdioMcpServer.TOOLS}
+    assert set(got) == set(want)
+    for name, tool in want.items():
+        assert set(got[name].get("properties", {})) == set(tool["input"].get("properties", {})), name
+        assert set(got[name].get("required", [])) == set(tool["input"].get("required", [])), name
+    events = []
+    svc, _ = make_service(events)
+    server = StdioMcpServer(io.StringIO(), io.StringIO())
+    server.service = svc
+    for name, tool in want.items():
+        args = {"enabled": False} if name == "wake.set_enabled" else {"phrase": "артём"} if name == "wake.set_phrase" else {}
+        out = server.call_tool(name, args)
+        props = tool["output"].get("properties") or {"ok": 0, "version": 0, "rss_bytes": 0, "detail": 0}
+        assert set(props) <= set(out), (name, out)
+    # only implemented events are emitted (static check in scripts/check_contracts.py does the same on sources)
+    implemented = {n.removeprefix("notifications/") for n, e in contract["notifications"].items()
+                   if isinstance(e, dict) and e.get("status") == "implemented"}
+    assert {"voice/wake", "voice/vad"} <= implemented
+
+
+def test_utterance_handoff_roundtrip(utterance_dir):
+    uid = "0123456789abcdef0123456789abcdef"
+    save_utterance(uid, b"\x01\x00" * 1600, 16000)
+    assert load_utterance(uid) == b"\x01\x00" * 1600
+    assert load_utterance("ffffffffffffffff") is None
+    with pytest.raises(ValueError):
+        utterance_path("../../etc/passwd")

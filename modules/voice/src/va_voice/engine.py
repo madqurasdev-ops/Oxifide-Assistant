@@ -155,6 +155,9 @@ class VoiceEngine:
     def transcribe_utterance(self, utterance_id: str, language: str | None = None) -> dict[str, Any]:
         """Re-run STT on a recorded utterance kept in RAM (raw PCM never crosses MCP)."""
         audio = self._utterances.get(utterance_id)
+        if audio is None:  # recorded by the voice-wake process after «Артём» (hand-off file, see utterances.py)
+            from .utterances import load_utterance
+            audio = load_utterance(utterance_id)
         if audio is None:
             raise KeyError(f"Unknown or expired utterance_id: {utterance_id}")
         return {"utterance_id": utterance_id, **self.stt.transcribe(audio, language)}
