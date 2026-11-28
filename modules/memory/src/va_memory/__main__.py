@@ -1,1 +1,3 @@
-$file:/workspace/p/01/f/modules/memory/src/va_memory/__main__.py
+from .server import main
+
+main()
