@@ -1,0 +1,1 @@
+$file:/workspace/p/01/f/host/src/VoiceAssistant.Core/Contracts/ContractNames.g.cs

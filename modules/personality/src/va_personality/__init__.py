@@ -1,2 +1,1 @@
-"""Personality module: persona, vector memory with summarization, exposed over MCP."""
-__version__ = "0.1.0"
+$file:/workspace/p/01/f/modules/personality/src/va_personality/__init__.py
