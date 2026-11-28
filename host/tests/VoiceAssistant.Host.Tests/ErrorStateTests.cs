@@ -133,14 +133,16 @@ public class ErrorStateTests
     }
 
     [AvaloniaFact]
-    public void Muting_wins_over_no_mic_and_clears_the_flag()
+    public void Muting_wins_the_header_but_not_the_tray_while_the_device_is_missing()
     {
         var vm = Fixtures.MainVm(out _, out _, out _);
         vm.MicUnavailable = true;
         vm.MicEnabled = false;
-        Assert.False(vm.MicUnavailable);
         Assert.Equal("Микрофон выключен · «Артём» не слышит", vm.StateText);
         Assert.Equal(LampState.Muted, vm.LampState);
+        Assert.False(vm.IsNoMicBanner);                  // no banner/dots for a muted mic…
+        Assert.Equal(TrayIconKind.Error, vm.TrayIcon);   // …but the tray says what is really wrong (error > muted)
+        Assert.Equal("Артём · нет микрофона", vm.TrayToolTip);
     }
 
     // ---- 3. no CUDA ---------------------------------------------------------------------------
@@ -279,5 +281,61 @@ public class ErrorStateTests
         Assert.True(radios[0].IsEnabled);   // Piper
         Assert.False(radios[1].IsEnabled);  // XTTS-v2
         w.Close();
+    }
+
+    // ---- tray icon (SPEC-ADDENDUM-errors §5) ---------------------------------------------------
+
+    [AvaloniaFact]
+    public void Tray_icon_priority_is_error_then_muted_then_normal()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _);
+        Assert.Equal(TrayIconKind.Normal, vm.TrayIcon);
+
+        vm.MicEnabled = false;
+        Assert.Equal(TrayIconKind.Muted, vm.TrayIcon);
+
+        vm.MicUnavailable = true;                        // no input device, even while muted
+        Assert.Equal(TrayIconKind.Error, vm.TrayIcon);
+        vm.MicEnabled = true;
+        Assert.Equal(TrayIconKind.Error, vm.TrayIcon);   // error has no strike-through: it is not the muted icon
+        vm.MicUnavailable = false;
+        Assert.Equal(TrayIconKind.Normal, vm.TrayIcon);
+    }
+
+    [AvaloniaFact]
+    public void Tray_error_for_no_key_only_when_llm_free_skills_are_off()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _, NoKeys);
+        Assert.True(vm.Settings.NoProvider);
+        Assert.True(vm.Settings.BrainLocalSkills);
+        Assert.Equal(TrayIconKind.Normal, vm.TrayIcon);          // skills still answer: normal icon, tooltip says why
+        Assert.Equal("Артём · нет ключа Мозгов", vm.TrayToolTip);
+        vm.Settings.BrainLocalSkills = false;
+        Assert.Equal(TrayIconKind.Error, vm.TrayIcon);
+        Assert.Equal("Артём · нет ключа Мозгов", vm.TrayToolTip);
+    }
+
+    [AvaloniaFact]
+    public void Tray_error_for_a_crashed_module_and_never_for_no_cuda()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _);
+        vm.Settings.SetTtsFallback(new TtsFallbackInfo("no_cuda", "нет CUDA", "m"));
+        Assert.Equal(TrayIconKind.Normal, vm.TrayIcon);           // degradation, not an alarm
+        Assert.Equal("Артём · голос: Piper", vm.TrayToolTip);
+
+        vm.Modules.Single(m => m.Name == ModuleNames.Brain)
+            .Update(new ModuleStatus(ModuleNames.Brain, "Мозги", ModuleState.Crashed, null, null, null, "boom", 0));
+        Assert.Equal(TrayIconKind.Error, vm.TrayIcon);
+        Assert.StartsWith("Артём · модуль не отвечает", vm.TrayToolTip);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(TrayIconKind.Normal, "tray.ico")]
+    [InlineData(TrayIconKind.Muted, "tray-muted.ico")]
+    [InlineData(TrayIconKind.Error, "tray-error.ico")]
+    public void Tray_assets_exist_for_every_variant(TrayIconKind kind, string file)
+    {
+        Assert.Equal(file, App.TrayAsset(kind));
+        Assert.True(Avalonia.Platform.AssetLoader.Exists(new Uri("avares://VoiceAssistant.Host/Assets/" + file)));
     }
 }

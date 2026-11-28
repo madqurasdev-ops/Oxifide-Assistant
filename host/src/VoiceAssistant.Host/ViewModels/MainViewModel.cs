@@ -15,6 +15,9 @@ namespace VoiceAssistant.Host.ViewModels;
 
 public enum MainTab { Status, Settings }
 
+/// <summary>Tray icon variants. Priority error &gt; muted &gt; normal (SPEC-ADDENDUM-errors §5).</summary>
+public enum TrayIconKind { Normal, Muted, Error }
+
 /// <summary>
 /// Mainframe, tray, pill and toast all bind to this one view model. The UI only binds to the pipeline:
 /// conversation logic stays in <see cref="AssistantPipeline"/>, module lifecycle in <see cref="ModuleManager"/>.
@@ -112,7 +115,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         settings.KeysChanged += () => _ = RestartBrainForKeysAsync();
         settings.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(SettingsViewModel.NoProvider) or nameof(SettingsViewModel.NoProviderText))
+            if (e.PropertyName is nameof(SettingsViewModel.NoProvider) or nameof(SettingsViewModel.NoProviderText)
+                or nameof(SettingsViewModel.BrainLocalSkills))
             {
                 ApplyModuleNotes();
                 RaiseStateTexts();
@@ -198,9 +202,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string NoKeyBannerText => Settings.NoProviderText;
     public string TrayToggleText => IsWindowVisible ? "Скрыть окно" : "Показать окно";
     public string TrayMicText => MicEnabled ? "Микрофон: включён" : "Микрофон: выключен";
+    /// <summary>
+    /// error (no input device — also while muted; Brain without any key and without LLM-free skills; a crashed module)
+    /// beats muted beats normal. «Нет CUDA» is a degradation, not an error: it never selects the error icon.
+    /// </summary>
+    public bool IsTrayError => MicUnavailable || (Settings.NoProvider && !Settings.BrainLocalSkills)
+                               || Modules.Any(m => m.State == ModuleState.Crashed);
+    public TrayIconKind TrayIcon => IsTrayError ? TrayIconKind.Error : MicEnabled ? TrayIconKind.Normal : TrayIconKind.Muted;
+
     public string TrayToolTip =>
-        (!MicEnabled ? "Артём · микрофон выключен"
-            : MicUnavailable ? "Артём · нет микрофона"
+        (MicUnavailable ? "Артём · нет микрофона"
+            : Modules.Any(m => m.State == ModuleState.Crashed) ? "Артём · модуль не отвечает"
+            : IsTrayError && Settings.NoProvider ? "Артём · нет ключа Мозгов"
+            : !MicEnabled ? "Артём · микрофон выключен"
             : Settings.NoProvider ? "Артём · нет ключа Мозгов"
             : "Артём")
         + (Settings.VoiceStatusLine is not null ? " · голос: Piper" : "")
@@ -263,7 +277,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnMicEnabledChanged(bool value)
     {
-        if (!value) MicUnavailable = false; // muted by the user: the loop stops, the flag is re-detected on the next start
+        // Muting keeps the no-device flag: the tray still shows the error icon (error > muted); on unmute the loop
+        // retries and the pipeline clears the flag once the input opens.
         OnPropertyChanged(nameof(ShowMicErrorDot));
         OnPropertyChanged(nameof(IsNoMicBanner));
         RaiseStateTexts();
@@ -285,6 +300,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(LampState));
         OnPropertyChanged(nameof(IsNoKeyBanner));
         OnPropertyChanged(nameof(NoKeyBannerText));
+        OnPropertyChanged(nameof(TrayIcon));
+        OnPropertyChanged(nameof(TrayToolTip));
     }
 
     /// <summary>Inline module-row notes: Brain «нет ключа» (dim, not an alarm), Voice «нет микрофона» (error colour).</summary>
@@ -297,6 +314,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // Module rows follow the assistant's phase (UI-SPEC §8.1): Voice while listening/speaking, Brain while thinking.
         FindModule(ModuleNames.Voice)?.SetPhase(State is AssistantState.Listening or AssistantState.Speaking);
         FindModule(ModuleNames.Brain)?.SetPhase(State == AssistantState.Thinking);
+        OnPropertyChanged(nameof(TrayIcon));
+        OnPropertyChanged(nameof(TrayToolTip));
     }
 
     // ---- wake loop ----------------------------------------------------------------------------
