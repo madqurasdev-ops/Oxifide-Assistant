@@ -1,0 +1,6 @@
+# Windows scripts keep CRLF (cmd.exe labels and Windows PowerShell 5.1 are happier with it).
+*.ps1  text eol=crlf
+*.psd1 text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.iss  text eol=crlf
