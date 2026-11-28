@@ -117,9 +117,9 @@
       </c:Card>
 
       <c:Card Header="МУЗЫКА">
-        <!-- Stub until the music integration is confirmed: values are only saved (TODO(стыковщик)). -->
+        <!-- Module music (VA_MUSIC_BACKEND / VA_MUSIC_DOTYFI_APP_IDS); a change restarts it. Volume: saved only (no contract tool yet). -->
         <StackPanel Spacing="3">
-          <ToggleSwitch IsChecked="{Binding MusicEnabled}" OnContent="Включить" OffContent="Включить"
+          <ToggleSwitch IsChecked="{Binding MusicEnabled}" OnContent="Пауза плеера, пока я говорю" OffContent="Пауза плеера, пока я говорю"
                         FontSize="12.5" MinHeight="28"/>
           <TextBlock Classes="strong" Text="Громкость" Margin="0,2,0,0"/>
           <Grid ColumnDefinitions="*,48" IsEnabled="{Binding MusicEnabled}">
@@ -129,7 +129,12 @@
                        HorizontalAlignment="Right" VerticalAlignment="Center"/>
           </Grid>
           <TextBlock Classes="strong" Text="Источник" Margin="0,4,0,2"/>
-          <TextBox Text="{Binding MusicSource}" Watermark="Плеер, устройство или адрес"/>
+          <ComboBox ItemsSource="{Binding MusicBackends}" SelectedItem="{Binding MusicBackend}" HorizontalAlignment="Stretch"
+                    ToolTip.Tip="auto: DotyFi → SMTC → медиаклавиши; stub — без плеера"/>
+          <TextBox Text="{Binding MusicDotyfiAppIds}" Watermark="App ID DotyFi (через запятую): dotify,dotyfi" Margin="0,4,0,0"
+                   IsVisible="{Binding IsDotyfiIdsVisible}"/>
+          <TextBlock Classes="dim" Text="{Binding MusicStatusText}" TextWrapping="Wrap" Margin="2,2,0,0"
+                     IsVisible="{Binding MusicStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         </StackPanel>
       </c:Card>
 

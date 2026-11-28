@@ -72,17 +72,24 @@ public partial class App : Application
             // The same (mutable) dictionary: settings write into it and modules read it at their next start.
             _modules = new ModuleManager(registry, env);
             _modules.Log += (m, line) => _log?.Write(m, line);
+            if (registry.ApplyIdleOverride(Environment.GetEnvironmentVariable(ModuleRegistry.IdleOverrideEnv)))
+                _log?.Write("host", $"{ModuleRegistry.IdleOverrideEnv} → idle timeout overridden for all idling modules");
+            // Every module state transition (Starting/Running/Stopping/Stopped/Crashed) as `state=<State>` for e2e checks.
+            var lastStates = new ConcurrentDictionary<string, ModuleState>();
             _modules.StatusChanged += s =>
             {
-                if (s.State is ModuleState.Crashed) _log?.Write(s.Name, $"state={s.State} error={s.LastError}");
+                if (lastStates.TryGetValue(s.Name, out var prev) && prev == s.State) return;
+                lastStates[s.Name] = s.State;
+                _log?.Write(s.Name, s.State is ModuleState.Crashed ? $"state={s.State} error={s.LastError}" : $"state={s.State} pid={s.ProcessId}");
             };
             var pipeline = new AssistantPipeline(_modules);
             pipeline.ErrorOccurred += e => _log?.Write("pipeline", e);
+            pipeline.StateChanged += st => _log?.Write("pipeline", $"state={st}"); // Idle/Listening/Thinking/Speaking/Error
             pipeline.Diagnostic += e => _log?.Write("pipeline", e);
             var keyStore = new EnvFileKeyStore(Path.Combine(registry.BaseDirectory, "..", ".env"), env);
             var settingsVm = new SettingsViewModel(store, settings, new McpMemoryActions(_modules), keys, keyStore);
             _vm = new MainViewModel(_modules, pipeline, settingsVm, new BrainStatusService(_modules, env), applier,
-                new VoiceStatusService(_modules));
+                new VoiceStatusService(_modules), music: new MusicStatusService(_modules));
             _vm.ShowWindowRequested += ShowWindow;
             _vm.PropertyChanged += OnVmPropertyChanged;
 

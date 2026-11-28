@@ -35,7 +35,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _noProviderText = "Нет ключа облачного провайдера.";
     [ObservableProperty] private bool _musicEnabled;
     [ObservableProperty] private double _musicVolume = 70;
-    [ObservableProperty] private string _musicSource = "";
+    [ObservableProperty] private string _musicBackend = "auto";
+    [ObservableProperty] private string _musicDotyfiAppIds = "";
+    /// <summary>«Играет: артист — трек · backend» when the music module is up; null hides the line.</summary>
+    [ObservableProperty] private string? _musicStatusText;
     [ObservableProperty] private string _memoryCountText = "Память спит";
     [ObservableProperty] private string _memorySummaryText = "Последняя суммаризация: нет данных";
     [ObservableProperty] private bool _isConfirmClearOpen;
@@ -64,7 +67,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         BrainLocalSkills = _current.BrainLocalSkills;
         MusicEnabled = _current.MusicEnabled;
         MusicVolume = _current.MusicVolume;
-        MusicSource = _current.MusicSource;
+        MusicBackend = _current.MusicBackend;
+        MusicDotyfiAppIds = _current.MusicDotyfiAppIds;
         UpdateKeys(keys ?? HostSettings.BrainProviders.Select(p => new ProviderKeyStatus(p, false)).ToList());
         _loading = false;
     }
@@ -116,7 +120,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         Update(nameof(MusicVolume), s => s.MusicVolume = (int)Math.Round(value));
     }
 
-    partial void OnMusicSourceChanged(string value) => Update(nameof(MusicSource), s => s.MusicSource = value ?? "");
+    public IReadOnlyList<string> MusicBackends => HostSettings.MusicBackends;
+    public bool IsDotyfiIdsVisible => MusicBackend is "auto" or "dotyfi";
+
+    partial void OnMusicBackendChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsDotyfiIdsVisible));
+        Update(nameof(MusicBackend), s => s.MusicBackend = HostSettings.NormalizeMusicBackend(value) ?? "auto");
+    }
+
+    partial void OnMusicDotyfiAppIdsChanged(string value) =>
+        Update(nameof(MusicDotyfiAppIds), s => s.MusicDotyfiAppIds = (value ?? "").Trim());
 
     private void Update(string name, Action<HostSettings> apply)
     {

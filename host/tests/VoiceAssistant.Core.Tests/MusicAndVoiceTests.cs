@@ -83,6 +83,49 @@ public sealed class MusicAndVoiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Spoken_turn_starts_music_on_demand_pauses_it_around_speech_and_idle_unloads_it()
+    {
+        // Settings «Музыка» on → PrewarmMusic: brain, voice and music all come up for one spoken turn and all go away.
+        var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Brain, idle: 2), _t.Fake(ModuleNames.Voice, idle: 2),
+            _t.Fake(ModuleNames.Music, idle: 2, env: new() { ["FAKE_MUSIC_PLAYING"] = "1" })));
+        var pipeline = new AssistantPipeline(mm, new PipelineOptions { PrewarmMusic = true, MusicDuckTimeout = TimeSpan.FromSeconds(15) });
+        var diag = new List<string>();
+        pipeline.Diagnostic += d => { lock (diag) diag.Add(d); };
+        Assert.All(mm.GetStatuses(), s => Assert.Equal(ModuleState.Stopped, s.State));
+
+        var reply = await pipeline.HandleUserTextAsync("привет", speak: true);
+        Assert.NotNull(reply);
+        var calls = _t.VoiceCalls().Where(l => l.Contains("music.") || l.Contains("\"speak\"")).ToList();
+        string[] expected = ["music.now_playing", "music.pause", "\"speak\"", "music.play"];
+        Assert.Equal(expected, calls.Select(l => expected.First(l.Contains)).ToArray());
+        lock (diag)
+        {
+            Assert.Contains("music duck: pause", diag);
+            Assert.Contains("music duck: resume", diag);
+        }
+        var pids = new[] { ModuleNames.Brain, ModuleNames.Voice, ModuleNames.Music }.Select(m => Status(m).ProcessId!.Value).ToList();
+
+        await TestModules.WaitUntil(() => mm.GetStatuses().All(s => s.State == ModuleState.Stopped), 15, "idle unload after the turn");
+        Assert.All(pids, p => Assert.False(TestModules.ProcessAlive(p)));
+    }
+
+    [Fact]
+    public void Idle_override_env_shortens_every_idling_module_but_not_never_idle_ones()
+    {
+        var reg = new ModuleRegistry
+        {
+            IdleCheckIntervalSeconds = 5,
+            Modules = [_t.Fake(ModuleNames.Brain, idle: 300), _t.Fake(ModuleNames.Music, idle: 0)],
+        };
+        Assert.False(reg.ApplyIdleOverride(null));
+        Assert.False(reg.ApplyIdleOverride("abc"));
+        Assert.True(reg.ApplyIdleOverride("4"));
+        Assert.Equal(4, reg.Get(ModuleNames.Brain).IdleTimeoutSeconds);
+        Assert.Equal(0, reg.Get(ModuleNames.Music).IdleTimeoutSeconds);
+        Assert.Equal(2, reg.IdleCheckIntervalSeconds);
+    }
+
+    [Fact]
     public async Task Ducking_can_be_disabled()
     {
         var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Voice), _t.Fake(ModuleNames.Music,

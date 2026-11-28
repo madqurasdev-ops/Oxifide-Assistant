@@ -10,6 +10,9 @@ public sealed class HostSettings
     public static readonly string[] SttModels = ["tiny", "base", "small"];
     public static readonly string[] TtsEngines = ["piper", "xtts"];
     public static readonly string[] BrainProviders = ["nvidia", "gemini", "openrouter"];
+    /// <summary>va_music.config.BACKENDS (VA_MUSIC_BACKEND).</summary>
+    public static readonly string[] MusicBackends = ["auto", "dotyfi", "smtc", "keys", "stub"];
+    public const string DefaultDotyfiAppIds = "dotify,dotyfi";
 
     public string SttModel { get; set; } = "base";
     public string TtsEngine { get; set; } = "piper";
@@ -20,9 +23,15 @@ public sealed class HostSettings
     public bool BrainOllama { get; set; }
     /// <summary>Time/date/timer/calculator answered without an LLM (env BRAIN_LOCAL_SKILLS).</summary>
     public bool BrainLocalSkills { get; set; } = true;
-    public bool MusicEnabled { get; set; }
+    /// <summary>Music integration (module music): pause the player while the assistant speaks. On by default; ducking only
+    /// acts when a player is actually playing.</summary>
+    public bool MusicEnabled { get; set; } = true;
+    /// <summary>Saved only: the music contract has no volume tool yet.</summary>
     public int MusicVolume { get; set; } = 70;
-    public string MusicSource { get; set; } = "";
+    /// <summary>Player backend (env VA_MUSIC_BACKEND): auto | dotyfi | smtc | keys | stub.</summary>
+    public string MusicBackend { get; set; } = "auto";
+    /// <summary>Comma-separated substrings of DotyFi's SMTC app id (env VA_MUSIC_DOTYFI_APP_IDS); empty = default.</summary>
+    public string MusicDotyfiAppIds { get; set; } = "";
     /// <summary>v1 pill window; it will be removed later, so it has no UI toggle.</summary>
     public bool ShowPill { get; set; } = true;
 
@@ -34,7 +43,8 @@ public sealed class HostSettings
         s.WakeThreshold = Math.Round(Math.Clamp(s.WakeThreshold, 0.10, 0.90) / 0.05) * 0.05;
         s.BrainProvider = BrainProviders.Contains(s.BrainProvider) ? s.BrainProvider : null;
         s.MusicVolume = Math.Clamp(s.MusicVolume, 0, 100);
-        s.MusicSource ??= "";
+        s.MusicBackend = NormalizeMusicBackend(s.MusicBackend) ?? "auto";
+        s.MusicDotyfiAppIds = (s.MusicDotyfiAppIds ?? "").Trim();
         return s;
     }
 
@@ -46,10 +56,24 @@ public sealed class HostSettings
         _ => null,
     };
 
+    /// <summary>Same aliases as va_music.config.normalize_backend; null when unknown.</summary>
+    public static string? NormalizeMusicBackend(string? value)
+    {
+        var v = value?.Trim().ToLowerInvariant() switch
+        {
+            null or "" => "auto",
+            "dotify" or "doty" => "dotyfi",
+            "media_keys" or "mediakeys" => "keys",
+            "none" => "stub",
+            var x => x,
+        };
+        return MusicBackends.Contains(v) ? v : null;
+    }
+
     /// <summary>
     /// Environment passed to module processes (ModuleManager extraEnv). Keys:
     /// voice: VA_STT_MODEL, VA_TTS_ENGINE, VA_WAKE_THRESHOLD; brain: BRAIN_PROVIDER_ORDER, BRAIN_OLLAMA, BRAIN_LOCAL_SKILLS;
-    /// music: VA_MUSIC_ENABLED, VA_MUSIC_VOLUME, VA_MUSIC_SOURCE.
+    /// music: VA_MUSIC_ENABLED, VA_MUSIC_VOLUME, VA_MUSIC_BACKEND, VA_MUSIC_DOTYFI_APP_IDS.
     /// </summary>
     public IReadOnlyDictionary<string, string> ToModuleEnv(string effectiveProvider)
     {
@@ -64,7 +88,8 @@ public sealed class HostSettings
             [EnvKeys.BrainLocalSkills] = BrainLocalSkills ? "1" : "0",
             [EnvKeys.MusicEnabled] = MusicEnabled ? "1" : "0",
             [EnvKeys.MusicVolume] = MusicVolume.ToString(CultureInfo.InvariantCulture),
-            [EnvKeys.MusicSource] = MusicSource,
+            [EnvKeys.MusicBackend] = MusicBackend,
+            [EnvKeys.MusicDotyfiAppIds] = string.IsNullOrWhiteSpace(MusicDotyfiAppIds) ? DefaultDotyfiAppIds : MusicDotyfiAppIds,
         };
     }
 }
@@ -79,7 +104,8 @@ public static class EnvKeys
     public const string BrainLocalSkills = "BRAIN_LOCAL_SKILLS";
     public const string MusicEnabled = "VA_MUSIC_ENABLED";
     public const string MusicVolume = "VA_MUSIC_VOLUME";
-    public const string MusicSource = "VA_MUSIC_SOURCE";
+    public const string MusicBackend = "VA_MUSIC_BACKEND";
+    public const string MusicDotyfiAppIds = "VA_MUSIC_DOTYFI_APP_IDS";
 
     public static readonly IReadOnlyDictionary<string, string> ProviderKeys = new Dictionary<string, string>
     {
@@ -134,6 +160,8 @@ public sealed class SettingsStore(string path)
             if (env.TryGetValue(EnvKeys.TtsEngine, out var tts) && HostSettings.NormalizeTtsEngine(tts) is { } engine) s.TtsEngine = engine;
             if (env.TryGetValue(EnvKeys.BrainOllama, out var ol)) s.BrainOllama = Flag(ol, false);
             if (env.TryGetValue(EnvKeys.BrainLocalSkills, out var ls)) s.BrainLocalSkills = Flag(ls, true);
+            if (env.TryGetValue(EnvKeys.MusicBackend, out var mb) && HostSettings.NormalizeMusicBackend(mb) is { } backend) s.MusicBackend = backend;
+            if (env.TryGetValue(EnvKeys.MusicDotyfiAppIds, out var ids)) s.MusicDotyfiAppIds = ids.Trim();
         }
         return s.Normalized();
     }

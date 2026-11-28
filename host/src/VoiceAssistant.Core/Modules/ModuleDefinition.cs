@@ -14,7 +14,7 @@ public sealed class ModuleDefinition
     public List<string> Args { get; init; } = [];
     public Dictionary<string, string> Env { get; init; } = [];
     /// <summary>Kill the process after this many idle seconds; 0 = never.</summary>
-    public int IdleTimeoutSeconds { get; init; } = 300;
+    public int IdleTimeoutSeconds { get; set; } = 300;
     public bool Autostart { get; init; }
     /// <summary>Never idle-kill (e.g. Voice while always-on wake word is enabled).</summary>
     public bool KeepAlive { get; set; }
@@ -24,7 +24,7 @@ public sealed class ModuleDefinition
 
 public sealed class ModuleRegistry
 {
-    public int IdleCheckIntervalSeconds { get; init; } = 5;
+    public int IdleCheckIntervalSeconds { get; set; } = 5;
     /// <summary>ARCHITECTURE §5.2: MCP ping of every running module this often; 0 = off.</summary>
     public int HealthCheckIntervalSeconds { get; init; } = 10;
     public int HealthCheckTimeoutSeconds { get; init; } = 5;
@@ -53,7 +53,21 @@ public sealed class ModuleRegistry
         var registry = JsonSerializer.Deserialize<ModuleRegistry>(File.ReadAllText(path), options)
                        ?? throw new InvalidDataException($"Empty module registry: {path}");
         registry.BaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        registry.ApplyIdleOverride(Environment.GetEnvironmentVariable(IdleOverrideEnv));
         return registry;
+    }
+
+    /// <summary>E2E/manual tests: short idle unload without editing modules.json (e.g. VA_IDLE_TIMEOUT_OVERRIDE_SEC=10).</summary>
+    public const string IdleOverrideEnv = "VA_IDLE_TIMEOUT_OVERRIDE_SEC";
+
+    /// <summary>Positive integer → every module that idles (IdleTimeoutSeconds &gt; 0) gets this timeout and the idle check runs at
+    /// least every second-ish (≤ timeout/2). Modules with 0 (never idle) stay as they are. Returns true when applied.</summary>
+    public bool ApplyIdleOverride(string? value)
+    {
+        if (!int.TryParse(value, out var sec) || sec <= 0) return false;
+        foreach (var m in Modules.Where(m => m.IdleTimeoutSeconds > 0)) m.IdleTimeoutSeconds = sec;
+        IdleCheckIntervalSeconds = Math.Max(1, Math.Min(IdleCheckIntervalSeconds, sec / 2));
+        return true;
     }
 
     /// <summary>VA_MODULES_CONFIG, else the first host/modules.json found walking up from the app directory.</summary>

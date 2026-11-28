@@ -27,6 +27,9 @@ public sealed class PipelineOptions
     /// music module is already running (the user used it recently) and the check is fast; never starts the module.</summary>
     public bool DuckMusic { get; set; } = true;
     public TimeSpan MusicDuckTimeout { get; set; } = TimeSpan.FromSeconds(1.5);
+    /// <summary>Music integration on (Settings «Музыка → Включить»): a spoken turn starts the music module in the background
+    /// (on demand, it idle-unloads after modules.json idleTimeoutSeconds) so ducking can pause the player before speech.</summary>
+    public bool PrewarmMusic { get; set; }
 }
 
 /// <summary>
@@ -166,7 +169,11 @@ public sealed class AssistantPipeline
         {
             LineAdded?.Invoke(new ChatLine("user", text, DateTimeOffset.Now));
             SetState(AssistantState.Thinking);
-            if (speak && Options.SpeakReplies) PrewarmTts();
+            if (speak && Options.SpeakReplies)
+            {
+                PrewarmTts();
+                PrewarmMusic();
+            }
 
             var context = await ComposeAsync(text, tct);
             var answer = await AskBrainAsync(context, tct);
@@ -419,19 +426,33 @@ public sealed class AssistantPipeline
     /// returns true only if we paused something that must be resumed.</summary>
     private async Task<bool> DuckMusicAsync()
     {
-        if (!Options.DuckMusic || !_modules.IsRegistered(ModuleNames.Music) || !IsRunning(ModuleNames.Music)) return false;
+        if (!Options.DuckMusic || !_modules.IsRegistered(ModuleNames.Music)) return false;
+        if (_musicPrewarm is { IsCompleted: false } warming) // started at the turn start: give it the duck budget
+            await Task.WhenAny(warming, Task.Delay(Options.MusicDuckTimeout));
+        if (!IsRunning(ModuleNames.Music))
+        {
+            Diagnostic?.Invoke("music duck: skip (music not running)");
+            return false;
+        }
         try
         {
             using var cts = new CancellationTokenSource(Options.MusicDuckTimeout);
             var np = await _modules.CallAsync(ModuleNames.Music, MusicTools.NowPlaying, null, Options.MusicDuckTimeout, cts.Token);
             if (np.IsError || np.As<JsonElement>() is not { ValueKind: JsonValueKind.Object } o
-                || !o.TryGetProperty("status", out var st) || st.GetString() != "playing") return false;
+                || !o.TryGetProperty("status", out var st) || st.GetString() != "playing")
+            {
+                Diagnostic?.Invoke("music duck: skip (not playing)");
+                return false;
+            }
             var paused = await _modules.CallAsync(ModuleNames.Music, MusicTools.Pause, null, Options.MusicDuckTimeout, cts.Token);
             // Backends differ: smtc/keys answer {accepted, status}, stub {status}; failures are {ok:false, supported:false|true, error}.
-            if (paused.IsError || paused.As<JsonElement>() is not { ValueKind: JsonValueKind.Object } p) return false;
-            if (p.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False) return false;
-            if (p.TryGetProperty("accepted", out var acc)) return acc.ValueKind == JsonValueKind.True;
-            return p.TryGetProperty("status", out var ps) && ps.GetString() == "paused";
+            var done = paused.As<JsonElement>() is { ValueKind: JsonValueKind.Object } p && !paused.IsError
+                       && !(p.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
+                       && (p.TryGetProperty("accepted", out var acc)
+                           ? acc.ValueKind == JsonValueKind.True
+                           : p.TryGetProperty("status", out var ps) && ps.GetString() == "paused");
+            Diagnostic?.Invoke(done ? "music duck: pause" : "music duck: pause not accepted");
+            return done;
         }
         catch (Exception ex)
         {
@@ -440,11 +461,34 @@ public sealed class AssistantPipeline
         }
     }
 
+    private Task? _musicPrewarm;
+
+    /// <summary>Start the music module (no tool call, so its idle timer runs from now) when the integration is on.</summary>
+    public void PrewarmMusic()
+    {
+        if (!Options.PrewarmMusic || !Options.DuckMusic || !_modules.IsRegistered(ModuleNames.Music)
+            || !_modules.IsInstalled(ModuleNames.Music) || IsRunning(ModuleNames.Music)) return;
+        if (_musicPrewarm is { IsCompleted: false }) return;
+        _musicPrewarm = Task.Run(async () =>
+        {
+            try
+            {
+                await _modules.GetClientAsync(ModuleNames.Music);
+                Diagnostic?.Invoke("music: started on demand (spoken turn)");
+            }
+            catch (Exception ex)
+            {
+                Diagnostic?.Invoke($"music: start failed: {ex.Message}");
+            }
+        });
+    }
+
     private async Task ResumeMusicAsync()
     {
         try
         {
             await _modules.CallAsync(ModuleNames.Music, MusicTools.Play, new { }, Options.ToolTimeout);
+            Diagnostic?.Invoke("music duck: resume");
         }
         catch (Exception ex)
         {

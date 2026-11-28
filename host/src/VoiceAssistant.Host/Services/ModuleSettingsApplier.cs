@@ -15,7 +15,8 @@ public sealed class ModuleSettingsApplier(IDictionary<string, string> moduleEnv)
         [EnvKeys.BrainLocalSkills] = "brain",
         [EnvKeys.MusicEnabled] = "music",
         [EnvKeys.MusicVolume] = "music",
-        [EnvKeys.MusicSource] = "music",
+        [EnvKeys.MusicBackend] = "music",
+        [EnvKeys.MusicDotyfiAppIds] = "music",
     };
 
     /// <summary>Keys written by the Settings tab (a .env reload must not override them).</summary>

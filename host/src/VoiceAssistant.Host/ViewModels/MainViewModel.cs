@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly AssistantPipeline _pipeline;
     private readonly IBrainStatus _brain;
     private readonly IVoiceStatus? _voice;
+    private readonly IMusicStatus? _music;
     private readonly ModuleSettingsApplier? _applier;
     private readonly bool _runWakeLoop;
     private readonly DispatcherTimer _refresh;
@@ -73,9 +74,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public event Action? ScrollToKeysRequested;
 
     public MainViewModel(ModuleManager modules, AssistantPipeline pipeline, SettingsViewModel settings,
-        IBrainStatus brain, ModuleSettingsApplier? applier = null, IVoiceStatus? voice = null, bool runWakeLoop = true)
+        IBrainStatus brain, ModuleSettingsApplier? applier = null, IVoiceStatus? voice = null, bool runWakeLoop = true,
+        IMusicStatus? music = null)
     {
         _voice = voice;
+        _music = music;
         _modules = modules;
         _pipeline = pipeline;
         _brain = brain;
@@ -123,6 +126,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             else if (e.PropertyName == nameof(SettingsViewModel.VoiceStatusLine)) OnPropertyChanged(nameof(TrayToolTip));
         };
+        pipeline.Options.PrewarmMusic = settings.MusicEnabled;
+        pipeline.Options.DuckMusic = settings.MusicEnabled;
         settings.SystemMessage += m => AddLine(new ChatLine("system", m, DateTimeOffset.Now));
 
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(4), DispatcherPriority.Background, (_, _) => Refresh());
@@ -239,6 +244,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _ = Settings.RefreshMemoryAsync();
             _ = RefreshVoiceStatusAsync();
+            _ = RefreshMusicStatusAsync();
             _ = RefreshKeysAsync();
         }
     }
@@ -408,6 +414,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { Debug.WriteLine($"voice status: {ex.Message}"); }
     }
 
+    private async Task RefreshMusicStatusAsync()
+    {
+        if (_music is null) return;
+        try { Settings.MusicStatusText = await _music.GetStatusLineAsync(); }
+        catch (Exception ex) { Debug.WriteLine($"music status: {ex.Message}"); }
+    }
+
     // ---- settings → modules -------------------------------------------------------------------
 
     private void OnSettingChanged(string name)
@@ -430,6 +443,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             // Modules read env at start: restart the ones whose settings changed (if they are up at all).
             if (changed.Contains(ModuleNames.Brain) && _modules.IsRunning(ModuleNames.Brain))
                 await _modules.StopAsync(ModuleNames.Brain, "settings");
+            _pipeline.Options.PrewarmMusic = _pipeline.Options.DuckMusic = Settings.MusicEnabled;
+            if (changed.Contains(ModuleNames.Music) && _modules.IsRegistered(ModuleNames.Music) && _modules.IsRunning(ModuleNames.Music))
+            {
+                // va_music reads VA_MUSIC_BACKEND / VA_MUSIC_DOTYFI_APP_IDS at start: restart now so the status line is fresh.
+                await _modules.StopAsync(ModuleNames.Music, "settings");
+                await _modules.GetClientAsync(ModuleNames.Music);
+                await RefreshMusicStatusAsync();
+            }
             if (changed.Contains(ModuleNames.Voice) && _modules.IsRunning(ModuleNames.Voice))
             {
                 var loop = IsWakeLoopRunning;
