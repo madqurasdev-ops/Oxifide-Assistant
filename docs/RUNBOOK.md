@@ -27,7 +27,7 @@ Windows: то же самое, `commandWindows` в `host/modules.json` берё�
 | Переменная | Что делает |
 |---|---|
 | `NVIDIA_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | ключи Мозгов; без ключей чат отвечает понятным текстом «впишите ключ в .env», хост не падает |
-| `VA_TTS_ENGINE` | движок озвучки для модуля Голоса: `silero` / `xtts-v2` / `f5-tts` (какие реально есть — зависит от версии модуля Голоса, см. §6) |
+| `VA_TTS_ENGINE` | движок озвучки для модуля Голоса: `auto` / `xtts` / `piper` (`auto` = XTTS-v2, если есть референс, CUDA и модель, иначе Piper) |
 | `VA_VOICE_REF` | **локальный** путь к референсу голоса (клон тембра). Только на этой машине, не в git |
 | `VA_DATA_DIR` | корень данных: память, логи хоста (`<VA_DATA_DIR>/logs`), референсы |
 | `VA_MODELS_DIR` | модели голоса (Piper `.onnx`, XTTS) |
@@ -87,8 +87,6 @@ Windows: то же самое, `commandWindows` в `host/modules.json` берё�
 
 ## 6. Что ещё не доставлено в этой ветке (на 28.11)
 
-- Движок `xtts-v2` / `f5-tts` и чтение `VA_TTS_ENGINE`/`VA_VOICE_REF` самим модулем Голоса — ветки `core/voice-tts-xtts`, `int/contracts-voice-tts`.
-  Хост передаёт обе переменные в процесс Голоса и перезапускает его при их изменении; в базовой версии модуля они игнорируются, голос — Piper.
 - Wake-слово «Артём» и персона «Артём» — отдельные ветки (здесь не менялись).
 - Function-calling Мозгов с `music.*` (`PipelineOptions.EnableToolCalling`) выключен, пока Мозги v1 не принимают `tools`;
   мост `ToolBridge` и тесты готовы.

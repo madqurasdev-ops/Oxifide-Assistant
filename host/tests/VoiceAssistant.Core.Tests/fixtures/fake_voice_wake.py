@@ -2,6 +2,7 @@
 counts as a re-arm; the first arm 'hears' «Артём» and a recorded command (events of the real wake_server: voice/wake,
 then voice/vad {state: silence, utterance_id, duration_s}; the audio itself stays in the voice module)."""
 import json
+import os
 import sys
 import threading
 import time
@@ -39,11 +40,14 @@ for line in sys.stdin:
         result = {"tools": []}
     elif method == "tools/call":
         name, args = msg["params"]["name"], msg["params"].get("arguments") or {}
-        if name == "wake.set_enabled" and args.get("enabled"):
-            arms += 1
-            if arms == 1:
-                threading.Thread(target=detect, daemon=True).start()
-        out = {"enabled": bool(args.get("enabled"))} if name == "wake.set_enabled" else {"arms": arms}
+        if name == "env":
+            out = {"value": os.environ.get(args.get("name") or "")}
+        else:
+            if name == "wake.set_enabled" and args.get("enabled"):
+                arms += 1
+                if arms == 1:
+                    threading.Thread(target=detect, daemon=True).start()
+            out = {"enabled": bool(args.get("enabled"))} if name == "wake.set_enabled" else {"arms": arms}
         result = {"content": [{"type": "text", "text": json.dumps(out)}], "structuredContent": out, "isError": False}
     else:
         result = {}

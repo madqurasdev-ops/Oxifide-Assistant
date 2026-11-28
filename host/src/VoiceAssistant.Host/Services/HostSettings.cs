@@ -85,7 +85,7 @@ public sealed class HostSettings
 
     /// <summary>
     /// Environment passed to module processes (ModuleManager extraEnv). Keys:
-    /// voice: VA_STT_MODEL, VA_TTS_ENGINE, VA_WAKE_THRESHOLD; brain: BRAIN_PROVIDER_ORDER, BRAIN_OLLAMA, BRAIN_LOCAL_SKILLS;
+    /// voice: VA_STT_MODEL, VA_TTS_ENGINE; voice-wake: VA_WAKE_THRESHOLD; brain: BRAIN_PROVIDER_ORDER, BRAIN_OLLAMA, BRAIN_LOCAL_SKILLS;
     /// music: VA_MUSIC_ENABLED, VA_MUSIC_VOLUME, VA_MUSIC_BACKEND, VA_MUSIC_DOTYFI_APP_IDS.
     /// </summary>
     public IReadOnlyDictionary<string, string> ToModuleEnv(string effectiveProvider)

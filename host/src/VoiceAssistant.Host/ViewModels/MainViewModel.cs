@@ -495,6 +495,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await _modules.StopAsync(ModuleNames.Voice, "settings");
                 if (loop && MicEnabled) StartWakeLoop();
             }
+            // Wake-word process reads VA_WAKE_THRESHOLD at start (not the heavy voice process).
+            if (changed.Contains(WakeModule.Name) && _modules.IsRegistered(WakeModule.Name)
+                && _modules.IsRunning(WakeModule.Name))
+            {
+                var armed = _pipeline.WakeActive;
+                await _modules.StopAsync(WakeModule.Name, "settings");
+                if (armed) await _pipeline.SetWakeEnabledAsync(true);
+            }
         }
         catch (Exception ex)
         {
