@@ -36,5 +36,9 @@ New-Item -ItemType Directory -Force dist | Out-Null
 
 Портативный zip из того же workflow (`Oxifide-Assistant-<ver>-win-x64.zip`): распаковать и запустить `setup.cmd`.
 
+Секреты не входят в пакет: `git archive` берёт только то, что в git (`.env` / `.env.*` в `.gitignore`, шаблон `.env.example` — да).
+В `[Files]` дополнительно `Excludes: .env,.env.*` на случай, если `SourceDir` — рабочее дерево, и отдельная строка Source для `.env.example`.
+При обновлении и деинсталляции существующий `{app}\.env` не перезаписывается и не удаляется (ключи не теряем).
+
 Задачи мастера: ярлык на рабочем столе, «PyTorch для CPU» (`-Cpu`), «не ставить [xtts] / не качать XTTS» (`-SkipXtts`),
 «согласен с Coqui CPML — скачать XTTS-v2» (`-AgreeCpml`). Без согласия веса XTTS не качаются.

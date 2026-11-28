@@ -54,8 +54,11 @@ Name: "skipxtts"; Description: "Не ставить extra [xtts] и не ска�
 Name: "agreecpml"; Description: "Скачать XTTS-v2: я согласен с Coqui Public Model License (https://coqui.ai/cpml, только некоммерческое использование)"; Flags: unchecked
 
 [Files]
+; .env и .env.* не пакуются (ключи рядом с modules.json).
+; Маска .env.* захватывает и .env.example — шаблон возвращаем отдельной строкой Source.
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: ".git,.github,.venv,.env,obj,bin,.pytest_cache,__pycache__,*.pyc,\stage,\installer\Output,\dist"
+  Excludes: ".git,.github,.venv,.env,.env.*,obj,bin,.pytest_cache,__pycache__,*.pyc,\stage,\installer\Output,\dist"
+Source: "{#SourceDir}\.env.example"; DestDir: "{app}"; Flags: ignoreversion
 
 [Dirs]
 Name: "{app}\host\publish"
@@ -75,6 +78,7 @@ Filename: "{app}\{#AppExe}"; Description: "Запустить {#AppName}"; Flags
 
 [UninstallDelete]
 ; Окружения модулей и собранный хост. Модели и данные пользователя (%LOCALAPPDATA%\VoiceAssistant) НЕ удаляются.
+; .env не удаляется и не перезаписывается при обновлении или деинсталляции (ключи пользователя сохраняются).
 Type: filesandordirs; Name: "{app}\modules\*\.venv"
 Type: filesandordirs; Name: "{app}\host\publish"
 

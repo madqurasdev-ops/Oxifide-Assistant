@@ -74,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 | `-Dev` | + dev-зависимости (pytest) |
 | `-WithXttsRuntime` | если extra `[xtts]` ещё нет — поставить `coqui-tts` вручную |
 | `-TorchVersion 2.8.0` | версия torch (по умолчанию уже 2.8.0) |
-| `-Force` | пересоздать venv, переустановить пакеты, пересобрать хост |
+| `-Force` | пересоздать venv, переустановить пакеты, пересобрать хост (существующий `.env` не затирается) |
 | `-ListModules` | показать найденные модули и выйти |
 
 ## Тесты на Windows
@@ -89,5 +89,5 @@ powershell -ExecutionPolicy Bypass -File scripts\test_all.ps1                 # 
 - **Загрузка оборвалась** — просто запустить ещё раз (докачка через `curl.exe -C -`).
 - **Нет winget** (старый Windows 10) — сработают официальные инсталляторы Python и .NET.
 - **Хочу XTTS после установки** — вписать `COQUI_TOS_AGREED=1` в `.env` и снова запустить `setup.ps1` (докачает только веса).
-- Удаление: «Установка и удаление программ» → Oxifide Assistant (venv и `host\publish` удаляются; модели и данные в
-  `%LOCALAPPDATA%\VoiceAssistant` остаются — удалить вручную при желании).
+- Удаление: «Установка и удаление программ» → Oxifide Assistant (venv и `host\publish` удаляются; `.env` в папке
+  установки, модели и данные в `%LOCALAPPDATA%\VoiceAssistant` остаются — ключи не теряем; удалить вручную при желании).

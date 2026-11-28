@@ -62,7 +62,7 @@ param(
     [string]$TorchVersion = '2.8.0',
     # Явный путь к python.exe 3.11.
     [string]$PythonExe,
-    # Пересоздать venv, переустановить пакеты, пересобрать хост.
+    # Пересоздать venv, переустановить пакеты, пересобрать хост. Существующий .env не перезаписывается.
     [switch]$Force,
     # Только показать, что будет сделано, ничего не меняя.
     [switch]$DryRun,
@@ -788,7 +788,7 @@ try {
         if ($DryRun) { Write-Dry "copy .env.example -> .env" }
         elseif (Test-Path -LiteralPath $envExample) { Copy-Item -LiteralPath $envExample -Destination $envPath; Write-Ok '.env создан из .env.example' }
         else { New-Item -ItemType File -Path $envPath | Out-Null }
-    } else { Write-Info '.env уже есть — не затираю, только дописываю недостающие пути' }
+    } else { Write-Info '.env уже есть — не затираю (в том числе при -Force), только дописываю недостающие пути' }
     New-Dir $VoiceRefDir
     $envValues = @{
         VA_DATA_DIR       = $DataDir
