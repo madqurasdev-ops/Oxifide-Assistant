@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>E2E-ориентир — Артём, дизайнерский набор</title>
+<style>
+@font-face{font-family:Inter;src:url("file:///usr/share/fonts/truetype/sand-box/google/Inter/Inter-VariableFont_opsz,wght.ttf") format("truetype");font-weight:100 900;}
+:root{--bg:#12100C;--raised:#1A1713;--text:#E8DCC6;--muted:#9A8B70;--dim:#6B5E49;--accent:#C4923A;--hot:#D4A85A;--listen:#7A9E62;--err:#B85A42;--line:#2A241C;}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.45 Inter,sans-serif;background:#0a0907;color:var(--text);padding:28px 32px 48px;}
+h1{font-size:22px;letter-spacing:.08em;font-weight:650}
+.lead{color:var(--muted);margin:8px 0 24px;max-width:72ch}
+h2{font-size:13px;letter-spacing:.14em;color:var(--dim);margin:28px 0 12px;font-weight:650}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+figure{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:10px;margin:0}
+figure img{width:100%;height:auto;display:block;border-radius:4px;background:#0a0907}
+figcaption{margin-top:8px;font-size:12.5px;color:var(--muted)}
+figcaption b{color:var(--text);font-weight:600;display:block;margin-bottom:2px}
+.note{font-size:12.5px;color:var(--muted);max-width:80ch;margin-bottom:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.chip{border:1px solid var(--line);background:var(--raised);color:var(--text);border-radius:6px;padding:6px 10px;font-size:12px}
+.chip span{color:var(--dim)}
+code{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;color:var(--hot)}
+</style>
+</head>
+<body>
+  <h1>АРТЁМ · ориентир для e2e</h1>
+  <p class="lead">Сводный макет для прогона E02/E03. Подписи и скрины хоста — в
+    <code>/workspace/wt/core-host-ui-v3-shots/</code> (не менять).
+    Ошибки — эталоны дизайнера ниже и в <code>SPEC-ADDENDUM-errors.md</code>.
+    Это не продакшн и не замена скринам кодера.</p>
+
+  <h2>Ошибки (инлайн, без модалок)</h2>
+  <p class="note">E03-17…19, E02-21. Баннер + строка модуля; «Открыть настройки» только там, где есть действие.</p>
+  <div class="grid">
+    <figure>
+      <img src="refs/error-no-keys.png" alt="Нет ключа">
+      <figcaption><b>Нет ключа</b> Баннер «Нет ключа облачного провайдера.» · «Открыть настройки» · Мозги «нет ключа». E03-18.</figcaption>
+    </figure>
+    <figure>
+      <img src="refs/error-no-cuda.png" alt="Нет CUDA">
+      <figcaption><b>Нет CUDA — деградация</b> «Piper (XTTS недоступен: нет CUDA)», не авария. E03-19.</figcaption>
+    </figure>
+    <figure>
+      <img src="refs/error-no-mic.png" alt="Нет микрофона">
+      <figcaption><b>Нет микрофона</b> Не путать с mute. Баннер «Микрофон не найден.» Авто-подхват. E03-17.</figcaption>
+    </figure>
+  </div>
+
+  <h2>Эталоны подписей хоста (путь, без ревью)</h2>
+  <p class="note">Файлы в worktree кодера, здесь только ссылка для тестировщика.</p>
+  <div class="chips">
+    <div class="chip">01-status.png <span>покой, модули, «Отправить →»</span></div>
+    <div class="chip">02-settings.png <span>TINY/BASE/SMALL, PIPER, XTTS-V2</span></div>
+    <div class="chip">02b-settings-confirm-clear.png <span>«Очистить память?» Отмена</span></div>
+    <div class="chip">03-pill.png <span>«СТАТУС» «НАСТР.»</span></div>
+    <div class="chip">03b-pill-muted.png <span>«Не слышит»</span></div>
+    <div class="chip">04-tray-menu.png <span>«Показать окно» «Выход»</span></div>
+    <div class="chip">04b-tray-menu-muted.png <span>«Микрофон: выключен»</span></div>
+    <div class="chip">05-toast.png <span>«Слушает» / «Скажи «Артём»»</span></div>
+    <div class="chip">06-loading.png <span>«МОЗГИ» · ~5 с</span></div>
+  </div>
+
+  <h2>Ключевые тексты для прогона</h2>
+  <p class="note">
+    Покой: «Скажи «Артём» · микрофон работает».<br>
+    Слушает / Думает / Говорит / Загрузка Мозгов.<br>
+    Mute: «Микрофон выключен · «Артём» не слышит».<br>
+    Нет микрофона: «Нет микрофона · «Артём» не слышит».<br>
+    Стоп: tooltip «Остановить речь», только пока «Говорит» (E03-04, E03-06).<br>
+    Тост только если Mainframe скрыт (E03-07, E03-10).<br>
+    Трей: крестик = скрыть, «Выход» = завершить (E02).
+  </p>
+  <p class="note">Чек-листы: <code>E02-open-close.md</code>, <code>E03-transitions.md</code>, сводка <code>checks.csv</code>.</p>
+</body>
+</html>

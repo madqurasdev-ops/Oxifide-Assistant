@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- E08 host check: drives the real AssistantPipeline (VoiceAssistant.Core from the repo) without keys.
+       Build/run: see ../README.md (RepoRoot property points to the repo) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RepoRoot Condition="'$(RepoRoot)' == ''">..\..\..\..\voice-assistant</RepoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)\host\src\VoiceAssistant.Core\VoiceAssistant.Core.csproj" />
+  </ItemGroup>
+</Project>
