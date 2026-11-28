@@ -181,6 +181,37 @@ public sealed class MusicAndVoiceTests : IAsyncLifetime
     [InlineData("VA_VOICE_REF", "voice")]
     [InlineData("VA_MUSIC_BACKEND", "music")]
     [InlineData("GEMINI_API_KEY", "brain")]
+    [InlineData("VA_WAKE_THRESHOLD", "voice-wake")]
     public void Env_keys_map_to_the_module_that_reads_them(string key, string module) =>
         Assert.Equal(module, ModuleManager.ModuleForEnvKey(key));
+
+    [Fact]
+    public async Task Wake_threshold_from_env_reaches_the_voice_wake_process()
+    {
+        var env = new Dictionary<string, string> { ["VA_WAKE_THRESHOLD"] = "0.55" };
+        // Fake(name) looks for fake_{name}.py; the wake fixture is fake_voice_wake.py (underscore).
+        var wake = new ModuleDefinition
+        {
+            Name = WakeModule.Name,
+            Command = TestModules.FakePython,
+            Args = [Path.Combine(AppContext.BaseDirectory, "fixtures", "fake_voice_wake.py")],
+            WorkingDirectory = AppContext.BaseDirectory,
+            IdleTimeoutSeconds = 300,
+        };
+        var mm = Create(TestModules.Registry(wake, _t.Fake(ModuleNames.Voice), _t.Fake(ModuleNames.Brain)), env);
+        async Task<string?> Wake(string name) => (await mm.CallAsync<JsonElement>(WakeModule.Name, "env", new { name }, Timeout))
+            .GetProperty("value").GetString();
+        Assert.Equal("0.55", await Wake("VA_WAKE_THRESHOLD"));
+
+        // Editing VA_WAKE_THRESHOLD restarts only voice-wake (shared env also reaches voice, which is harmless).
+        await mm.CallAsync(ModuleNames.Voice, VoiceTools.Health, null, Timeout);
+        await mm.CallAsync(ModuleNames.Brain, BrainTools.Health, null, Timeout);
+        var voicePid = Status(ModuleNames.Voice).ProcessId;
+        var brainPid = Status(ModuleNames.Brain).ProcessId;
+        var restarted = await mm.UpdateEnvironmentAsync(new Dictionary<string, string> { ["VA_WAKE_THRESHOLD"] = "0.60" });
+        Assert.Equal([WakeModule.Name], restarted);
+        Assert.Equal("0.60", await Wake("VA_WAKE_THRESHOLD"));
+        Assert.Equal(voicePid, Status(ModuleNames.Voice).ProcessId);
+        Assert.Equal(brainPid, Status(ModuleNames.Brain).ProcessId);
+    }
 }

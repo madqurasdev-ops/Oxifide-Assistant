@@ -1,3 +1,5 @@
+using VoiceAssistant.Core.Contracts;
+
 namespace VoiceAssistant.Host.Services;
 
 /// <summary>
@@ -10,7 +12,7 @@ public sealed class ModuleSettingsApplier(IDictionary<string, string> moduleEnv)
     {
         [EnvKeys.SttModel] = "voice",
         [EnvKeys.TtsEngine] = "voice",
-        [EnvKeys.WakeThreshold] = "voice",
+        [EnvKeys.WakeThreshold] = WakeModule.Name,
         [EnvKeys.BrainOllama] = "brain",
         [EnvKeys.BrainLocalSkills] = "brain",
         [EnvKeys.MusicEnabled] = "music",

@@ -108,11 +108,23 @@ public class SettingsTests
         var applier = new ModuleSettingsApplier(env);
         var first = applier.Apply(new HostSettings(), "nvidia");
         Assert.Contains("voice", first);
+        Assert.Contains("voice-wake", first);
         Assert.Contains("brain", first);
         Assert.Empty(applier.Apply(new HostSettings(), "nvidia"));
         Assert.Equal(["voice"], applier.Apply(new HostSettings { SttModel = "tiny" }, "nvidia"));
         Assert.Equal(["brain"], applier.Apply(new HostSettings { SttModel = "tiny", BrainOllama = true }, "nvidia"));
         Assert.False(env.ContainsKey(EnvKeys.BrainProviderOrder)); // order goes through IBrainStatus
+    }
+
+    [Fact]
+    public void Wake_threshold_is_routed_to_voice_wake_in_invariant_culture()
+    {
+        var env = new Dictionary<string, string>();
+        var applier = new ModuleSettingsApplier(env);
+        applier.Apply(new HostSettings(), "nvidia");
+        var changed = applier.Apply(new HostSettings { WakeThreshold = 0.55 }, "nvidia");
+        Assert.Equal(["voice-wake"], changed);
+        Assert.Equal("0.55", env[EnvKeys.WakeThreshold]);
     }
 
     [Fact]

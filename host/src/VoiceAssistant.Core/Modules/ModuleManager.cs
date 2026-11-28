@@ -87,6 +87,7 @@ public sealed class ModuleManager : IAsyncDisposable
     {
         _ when key.EndsWith("_API_KEY", StringComparison.Ordinal) || key.StartsWith("BRAIN_", StringComparison.Ordinal)
                || key.StartsWith("OLLAMA_", StringComparison.Ordinal) => "brain",
+        _ when key.StartsWith("VA_WAKE_", StringComparison.Ordinal) => "voice-wake",
         _ when key.StartsWith("VA_TTS_", StringComparison.Ordinal) || key.StartsWith("VA_VOICE_", StringComparison.Ordinal)
                || key.StartsWith("VOICE_", StringComparison.Ordinal) || key.StartsWith("VA_STT_", StringComparison.Ordinal)
                || key.StartsWith("VA_VOSK_", StringComparison.Ordinal) || key.StartsWith("VA_XTTS_", StringComparison.Ordinal)
