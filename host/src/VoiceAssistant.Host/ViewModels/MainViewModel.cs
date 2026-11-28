@@ -122,8 +122,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         };
         settings.SystemMessage += m => AddLine(new ChatLine("system", m, DateTimeOffset.Now));
 
-        _refresh = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Refresh());
-        _clock = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => TickClock());
+        _refresh = new DispatcherTimer(TimeSpan.FromSeconds(4), DispatcherPriority.Background, (_, _) => Refresh());
+        _clock = new DispatcherTimer(TimeSpan.FromSeconds(15), DispatcherPriority.Background, (_, _) => TickClock());
         _loadingTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background,
             (_, _) => Loading.Tick(_loadWatch.Elapsed));
         _loadingTimer.Stop();
@@ -381,7 +381,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         ClockText = DateTime.Now.ToString("HH:mm");
         var e = _shift.Elapsed;
-        ShiftText = e.TotalHours >= 1 ? $"смена {(int)e.TotalHours}:{e.Minutes:00}" : $"смена {e.Minutes:00}:{e.Seconds:00}";
+        // H:MM (as on the reference), so the header repaints once a minute instead of every second.
+        ShiftText = $"смена {(int)e.TotalHours}:{e.Minutes:00}";
     }
 
     private async Task RefreshKeysAsync()

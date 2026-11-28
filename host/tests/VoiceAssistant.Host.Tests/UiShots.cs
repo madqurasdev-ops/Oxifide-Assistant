@@ -29,6 +29,9 @@ public class UiShots
         vm.AddLine(new ChatLine("assistant", "Запомнил. В 21:30 скажу.", t, "nvidia · llama"));
         memory.Stats = new MemoryStats(24, DateTimeOffset.Now.Date.AddHours(9).AddMinutes(40), true);
         vm.Settings.SetMemoryStats(memory.Stats);
+        // Screens show the idle host with all modules asleep (measured ≈142 MB), not the test runner's own working set.
+        vm.HostMemory = "Хост 142 МБ · всего 142 МБ · лимит 200 МБ";
+        vm.IsOverRamLimit = false;
         return vm;
     }
 
@@ -164,6 +167,81 @@ public class UiShots
         vm.Loading.Tick(TimeSpan.FromSeconds(3.1));
         w.Show();
         Save(w, "06-loading.png");
+        w.Close();
+    }
+
+    // ---- inline errors (SPEC-ADDENDUM-errors) --------------------------------------------------
+
+    [AvaloniaFact]
+    public void Error_no_key()
+    {
+        var vm = Fixtures.MainVm(out var memory, out _, out _, [new("nvidia", false), new("gemini", false), new("openrouter", false)]);
+        vm.HostMemory = "Хост 142 МБ · всего 142 МБ · лимит 200 МБ";
+        vm.IsOverRamLimit = false;
+        var t = DateTimeOffset.Now.Date.AddHours(11).AddMinutes(24);
+        vm.AddLine(new ChatLine("user", "Что сегодня по делам?", t));
+        vm.AddLine(new ChatLine("assistant",
+            "Мозги у меня пока не подключены. Время, дату, таймер и счёт — могу. Для остального нужен ключ, куда его вписать — написал на экране.",
+            t, "Мозги не настроены"));
+        var w = new MainWindow { DataContext = vm };
+        w.Show();
+        Assert.True(vm.IsNoKeyBanner);
+        Save(w, "07-error-nokey.png");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Error_no_mic()
+    {
+        var vm = DemoVm();
+        vm.MicUnavailable = true;
+        var w = new MainWindow { DataContext = vm };
+        w.Show();
+        Save(w, "08-error-nomic.png");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Settings_no_cuda()
+    {
+        var vm = DemoVm();
+        vm.Settings.SetTtsFallback(new TtsFallbackInfo("no_cuda", "нет CUDA", "CUDA is not available to torch"));
+        vm.ActiveTab = MainTab.Settings;
+        var w = new MainWindow { DataContext = vm };
+        w.Show();
+        Save(w, "09-settings-nocuda.png");
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Settings_keys_masked()
+    {
+        var vm = DemoVm(); // NVIDIA and OpenRouter keys are saved, Gemini is being typed
+        vm.Settings.Providers.Single(p => p.Id == "gemini").KeyInput = "AIzaSy-typed-not-visible";
+        var w = new MainWindow { DataContext = vm };
+        w.Show();
+        vm.OpenKeysCommand.Execute(null); // the banner action: Settings tab scrolled to the key fields
+        Pump();
+        Save(w, "10-keys-masked.png");
+        w.Close();
+    }
+
+    // ---- lamp states on the Mainframe window ---------------------------------------------------
+
+    [AvaloniaTheory]
+    [InlineData("11-lamp-idle.png", AssistantState.Idle, true)]
+    [InlineData("12-lamp-listening.png", AssistantState.Listening, true)]
+    [InlineData("13-lamp-thinking.png", AssistantState.Thinking, true)]
+    [InlineData("14-lamp-speaking.png", AssistantState.Speaking, true)]
+    [InlineData("15-lamp-muted.png", AssistantState.Idle, false)]
+    public void Lamp_state(string file, AssistantState state, bool mic)
+    {
+        var vm = DemoVm();
+        vm.MicEnabled = mic;
+        vm.State = state;
+        var w = new MainWindow { DataContext = vm };
+        w.Show();
+        Save(w, file);
         w.Close();
     }
 }

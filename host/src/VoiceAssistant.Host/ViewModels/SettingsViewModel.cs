@@ -316,7 +316,7 @@ public sealed partial class ProviderOptionViewModel : ObservableObject
     [ObservableProperty] private string _keyInput = "";
 
     public string KeyText => HasKey ? "ключ есть" : "ключ не задан";
-    public string KeyWatermark => HasKey ? "••••••••••••  ключ сохранён" : "вставь ключ";
+    public string KeyWatermark => HasKey ? "••••••••••••" : "вставь ключ";
 
     partial void OnHasKeyChanged(bool value)
     {

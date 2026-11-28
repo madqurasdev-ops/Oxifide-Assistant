@@ -93,15 +93,16 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ProviderOptionViewModel">
-                <Grid ColumnDefinitions="78,*,Auto,Auto">
+                <Grid ColumnDefinitions="74,*,112,92">
                   <TextBlock Classes="radioName" Text="{Binding Title}" VerticalAlignment="Center"/>
                   <TextBox Grid.Column="1" Classes="key" Text="{Binding KeyInput}" PasswordChar="•"
                            Watermark="{Binding KeyWatermark}" FontFamily="{StaticResource Font.Mono}"/>
                   <Button Grid.Column="2" Theme="{StaticResource Btn.Secondary}" Content="Сохранить" FontSize="12"
-                          Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding SaveKeyCommand}"/>
+                          Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding SaveKeyCommand}"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,0"/>
                   <Button Grid.Column="3" Theme="{StaticResource Btn.Secondary}" Content="Удалить" FontSize="12"
                           Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding RemoveKeyCommand}"
-                          IsVisible="{Binding HasKey}"/>
+                          IsEnabled="{Binding HasKey}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,0"/>
                 </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
