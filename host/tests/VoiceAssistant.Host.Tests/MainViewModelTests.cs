@@ -13,7 +13,7 @@ public class MainViewModelTests
     {
         var vm = Fixtures.MainVm(out _, out _, out _);
         Assert.True(vm.MicEnabled); // PipelineOptions.WakeWordEnabled defaults to true → mic on at launch
-        Assert.Equal("Скажи «Артём» · микрофон работает", vm.StateText);
+        Assert.Equal("Скажи «Артём»", vm.StateText);
         Assert.Equal(LampState.Idle, vm.LampState);
         Assert.DoesNotContain(typeof(MainViewModel).GetProperties(), p => p.Name.Contains("PushToTalk"));
         Assert.DoesNotContain("Готова", vm.StateText);

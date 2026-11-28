@@ -171,7 +171,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AssistantState.Error => "Ошибка · " + ShortReason(LastError),
             _ when !MicEnabled => "Микрофон выключен · «Артём» не слышит",
             _ when MicUnavailable => "Нет микрофона · «Артём» не слышит",
-            _ => "Скажи «Артём» · микрофон работает",
+            _ => "Скажи «Артём»", // the mic status is added only when something is wrong (mute, no device)
         };
 
     /// <summary>Short state word for pill/toast.</summary>
@@ -220,6 +220,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnStateChanged(AssistantState oldValue, AssistantState newValue)
     {
         RaiseStateTexts();
+        ApplyModuleNotes();
         OnPropertyChanged(nameof(IsSpeaking));
         UpdateToast(oldValue, newValue);
         if (oldValue != AssistantState.Idle && newValue == AssistantState.Idle) _ = Settings.RefreshMemoryAsync();
@@ -293,6 +294,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             !Settings.NoProvider ? null : Settings.NoProviderText.StartsWith("Ollama") ? "локальная модель не отвечает" : "нет ключа",
             isError: false);
         FindModule(ModuleNames.Voice)?.SetNote(MicEnabled && MicUnavailable ? "нет микрофона" : null, isError: true);
+        // Module rows follow the assistant's phase (UI-SPEC §8.1): Voice while listening/speaking, Brain while thinking.
+        FindModule(ModuleNames.Voice)?.SetPhase(State is AssistantState.Listening or AssistantState.Speaking);
+        FindModule(ModuleNames.Brain)?.SetPhase(State == AssistantState.Thinking);
     }
 
     // ---- wake loop ----------------------------------------------------------------------------
@@ -609,11 +613,23 @@ public sealed partial class ModuleStatusViewModel : ObservableObject
     [ObservableProperty] private string? _noteText;
     [ObservableProperty] private bool _noteIsError;
 
-    public string ShownStateText => NoteText ?? StateText;
+    /// <summary>The assistant is in the phase this module serves (Voice: listening/speaking, Brain: thinking).</summary>
+    [ObservableProperty] private bool _inPhase;
+
+    /// <summary>A calm module that the current phase is using is shown as «работает» even if its process state lags behind.</summary>
+    private bool PhaseActive => InPhase && State is ModuleState.Stopped or ModuleState.Running && NoteText is null;
+
+    public string ShownStateText => NoteText ?? (PhaseActive ? "работает" : StateText);
     public IBrush DotBrush => NoteText is not null ? (NoteIsError ? ModuleConverters.ErrorBrush : ModuleConverters.DimBrush)
-        : ModuleConverters.DotBrush(State);
+        : PhaseActive ? ModuleConverters.DotBrush(ModuleState.Running) : ModuleConverters.DotBrush(State);
     public IBrush StateBrush => NoteText is not null ? (NoteIsError ? ModuleConverters.ErrorBrush : ModuleConverters.DimBrush)
-        : ModuleConverters.TextBrush(State);
+        : PhaseActive ? ModuleConverters.TextBrush(ModuleState.Running) : ModuleConverters.TextBrush(State);
+
+    public void SetPhase(bool inPhase)
+    {
+        InPhase = inPhase;
+        RaiseShown();
+    }
 
     /// <summary>A crashed module keeps its crash status; the note only replaces the calm states.</summary>
     public void SetNote(string? text, bool isError)

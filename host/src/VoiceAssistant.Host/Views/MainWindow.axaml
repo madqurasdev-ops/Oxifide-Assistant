@@ -29,8 +29,8 @@
           </Panel>
           <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center" Spacing="2">
             <TextBlock Classes="title" Text="АРТЁМ"/>
-            <TextBlock Classes="muted" Text="{Binding StateText}" TextWrapping="Wrap" MaxWidth="200"
-                       HorizontalAlignment="Left"/>
+            <TextBlock Classes="muted" Text="{Binding StateText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                       HorizontalAlignment="Left" ToolTip.Tip="{Binding StateText}"/>
           </StackPanel>
           <Border Grid.Column="2" Width="64" Height="44" Background="{DynamicResource Brush.Bg.Sunken}"
                   BorderBrush="{DynamicResource Brush.Line.Subtle}" BorderThickness="1" CornerRadius="2"

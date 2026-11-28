@@ -50,7 +50,8 @@
               <TextBlock Grid.Column="1" Classes="radioHint" Text="Локальный и лёгкий. По умолчанию в v1."/>
             </Grid>
           </RadioButton>
-          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="tts" IsChecked="{Binding IsXtts}">
+          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="tts" IsChecked="{Binding IsXtts}"
+                       IsEnabled="{Binding XttsEnabled}">
             <Grid ColumnDefinitions="68,*">
               <TextBlock Classes="radioName" Text="XTTS-V2"/>
               <StackPanel Grid.Column="1" Spacing="2">

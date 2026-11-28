@@ -216,8 +216,7 @@ public class UiShots
     [AvaloniaFact]
     public void Settings_keys_masked()
     {
-        var vm = DemoVm(); // NVIDIA and OpenRouter keys are saved, Gemini is being typed
-        vm.Settings.Providers.Single(p => p.Id == "gemini").KeyInput = "AIzaSy-typed-not-visible";
+        var vm = DemoVm(); // NVIDIA and OpenRouter keys are saved (dots), Gemini is empty (plain placeholder)
         var w = new MainWindow { DataContext = vm };
         w.Show();
         vm.OpenKeysCommand.Execute(null); // the banner action: Settings tab scrolled to the key fields

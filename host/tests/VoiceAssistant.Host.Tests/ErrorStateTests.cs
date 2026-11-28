@@ -29,7 +29,7 @@ public class ErrorStateTests
         Assert.Equal("нет ключа", brain.ShownStateText);
         Assert.False(brain.NoteIsError); // dim, not an alarm
         Assert.Equal(LampState.Idle, vm.LampState);
-        Assert.Equal("Скажи «Артём» · микрофон работает", vm.StateText);
+        Assert.Equal("Скажи «Артём»", vm.StateText);
         Assert.Equal("Артём · нет ключа Мозгов", vm.TrayToolTip);
         Assert.Equal("Микрофон: включён", vm.TrayMicText); // the tray menu itself is unchanged
     }
@@ -127,7 +127,7 @@ public class ErrorStateTests
         Assert.Equal("Микрофон: включён", vm.TrayMicText);        // never "включён → выключен" behind the user's back
 
         vm.MicUnavailable = false;
-        Assert.Equal("Скажи «Артём» · микрофон работает", vm.StateText);
+        Assert.Equal("Скажи «Артём»", vm.StateText);
         Assert.False(vm.IsNoMicBanner);
         Assert.Null(Row(vm, ModuleNames.Voice).NoteText);
     }
@@ -204,6 +204,80 @@ public class ErrorStateTests
         }
         lamp.State = LampState.Idle;
         Assert.Equal(1.0, lamp.Opacity);
+        w.Close();
+    }
+
+    // ---- design review r2 ---------------------------------------------------------------------
+
+    [AvaloniaTheory]
+    [InlineData(AssistantState.Listening, "voice", true)]
+    [InlineData(AssistantState.Speaking, "voice", true)]
+    [InlineData(AssistantState.Thinking, "brain", true)]
+    [InlineData(AssistantState.Thinking, "voice", false)]
+    [InlineData(AssistantState.Listening, "brain", false)]
+    [InlineData(AssistantState.Idle, "voice", false)]
+    [InlineData(AssistantState.Idle, "brain", false)]
+    public void Module_rows_follow_the_assistant_phase(AssistantState state, string module, bool working)
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _); // processes are not started: every row is asleep
+        vm.State = state;
+        var row = Row(vm, module);
+        Assert.Equal(working ? "работает" : (module == "brain" ? "спят" : "спит"), row.ShownStateText);
+        vm.State = AssistantState.Idle;
+        Assert.DoesNotContain(vm.Modules, m => m.ShownStateText == "работает");
+    }
+
+    [AvaloniaFact]
+    public void Phase_does_not_hide_a_note_or_a_crash()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _, NoKeys);
+        vm.State = AssistantState.Thinking;
+        Assert.Equal("нет ключа", Row(vm, "brain").ShownStateText); // the note wins
+    }
+
+    [AvaloniaFact]
+    public void Key_field_placeholder_is_plain_until_a_key_is_set()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _, NoKeys);
+        var gemini = vm.Settings.Providers.Single(p => p.Id == "gemini");
+        Assert.Equal("вставь ключ", gemini.KeyWatermark);   // empty field, no key: words, not dots
+        Assert.Equal("", gemini.KeyInput);
+        vm.Settings.UpdateKeys([new("nvidia", true), new("gemini", false), new("openrouter", false)]);
+        Assert.Equal("••••••••••••", vm.Settings.Providers.Single(p => p.Id == "nvidia").KeyWatermark); // dots only when set
+        Assert.Equal("вставь ключ", gemini.KeyWatermark);
+    }
+
+    [AvaloniaFact]
+    public void Xtts_is_disabled_only_for_no_cuda()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _);
+        var s = vm.Settings;
+        Assert.True(s.XttsEnabled);
+        s.SetTtsFallback(new TtsFallbackInfo("no_cuda", "нет CUDA", null));
+        Assert.False(s.XttsEnabled);
+        s.IsXtts = true;                       // a click on the disabled option does not select it
+        Assert.Equal("piper", s.TtsEngine);
+        s.SetTtsFallback(new TtsFallbackInfo("no_reference", "нет референса", null));
+        Assert.True(s.XttsEnabled);            // other causes keep XTTS selectable (it fixes itself with a reference)
+        s.IsXtts = true;
+        Assert.Equal("xtts", s.TtsEngine);
+        s.SetTtsFallback(null);
+        Assert.True(s.XttsEnabled);
+    }
+
+    [AvaloniaFact]
+    public void Disabled_xtts_radio_is_really_disabled_in_the_window()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out _);
+        vm.Settings.SetTtsFallback(new TtsFallbackInfo("no_cuda", "нет CUDA", null));
+        vm.ActiveTab = MainTab.Settings;
+        var w = new VoiceAssistant.Host.Views.MainWindow { DataContext = vm };
+        w.Show();
+        var radios = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w)
+            .OfType<Avalonia.Controls.RadioButton>().Where(r => r.GroupName == "tts").ToList();
+        Assert.Equal(2, radios.Count);
+        Assert.True(radios[0].IsEnabled);   // Piper
+        Assert.False(radios[1].IsEnabled);  // XTTS-v2
         w.Close();
     }
 }
