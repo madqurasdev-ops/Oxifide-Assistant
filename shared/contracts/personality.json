@@ -1,1 +1,330 @@
-$file:/workspace/p/01/f/shared/contracts/personality.json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-assistant.local/contracts/personality.json",
+  "title": "Personality module MCP contract v1",
+  "version": "1.0",
+  "module": "personality",
+  "serverName": "va-personality",
+  "x-v1-note": "Личность не хранит память и не импортирует модуль памяти: хост сам зовёт memory.search / memory.get_profile / memory.get_session и передаёт результат в persona.compose (§4.1). Поле rules из §7 отложено: в Persona его пока нет (персона — зона Основного кодера).",
+  "tools": {
+    "health": {
+      "description": "Общий tool всех модулей (§7): жив ли процесс, версия, RSS.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "$ref": "common.json#/$defs/healthResult"
+      }
+    },
+    "persona.get": {
+      "description": "Текущая персона.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "system_prompt": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "x-extension": true
+          },
+          "temperature": {
+            "type": "number",
+            "x-extension": true
+          },
+          "max_tokens": {
+            "type": "integer",
+            "x-extension": true
+          }
+        },
+        "required": [
+          "name",
+          "style",
+          "system_prompt"
+        ]
+      }
+    },
+    "persona.set": {
+      "description": "Пользовательский override полей персоны; сохраняется на диск. Передавать только меняемые поля.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "style": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "system_prompt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          },
+          "temperature": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          },
+          "max_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "system_prompt": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "x-extension": true
+          },
+          "temperature": {
+            "type": "number",
+            "x-extension": true
+          },
+          "max_tokens": {
+            "type": "integer",
+            "x-extension": true
+          }
+        },
+        "required": [
+          "name",
+          "style",
+          "system_prompt"
+        ]
+      }
+    },
+    "persona.compose": {
+      "description": "Собрать system-промпт и готовые messages для brain.complete из персоны + того, что хост достал из памяти.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "user_text": {
+            "type": "string"
+          },
+          "profile": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "default": null,
+            "description": "Результат memory.get_profile."
+          },
+          "memories": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "common.json#/$defs/memoryHit"
+            },
+            "default": null,
+            "description": "memory.search(...).hits"
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Зарезервировано; в v1 язык берётся из персоны."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Текст последней сводки сессии (memory.get_session.summary.text).",
+            "x-extension": true
+          },
+          "history": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "common.json#/$defs/chatMessage"
+            },
+            "default": null,
+            "description": "Последние реплики сессии (memory.get_session.messages).",
+            "x-extension": true
+          }
+        },
+        "required": [
+          "user_text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "system": {
+            "type": "string"
+          },
+          "style_hints": {
+            "type": "string"
+          },
+          "safety_prefix": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/chatMessage"
+            },
+            "x-extension": true
+          },
+          "chat_options": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "max_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "x-extension": true
+          },
+          "memories_used": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "common.json#/$defs/memoryKind"
+                },
+                "score": {
+                  "type": "number"
+                }
+              }
+            },
+            "x-extension": true
+          }
+        },
+        "required": [
+          "system",
+          "style_hints",
+          "safety_prefix"
+        ]
+      }
+    },
+    "persona.reset": {
+      "description": "Вернуть персону по умолчанию (удалить override).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "system_prompt": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "x-extension": true
+          },
+          "temperature": {
+            "type": "number",
+            "x-extension": true
+          },
+          "max_tokens": {
+            "type": "integer",
+            "x-extension": true
+          }
+        },
+        "required": [
+          "name",
+          "style",
+          "system_prompt"
+        ]
+      }
+    }
+  },
+  "notifications": {
+    "$wire": "v1: события §7 доставляются стандартным MCP notifications/message (level=info), data = JSON {\"event\": \"<имя без префикса notifications/>\", ...payload}. Пример: notifications/voice/wake → data.event = \"voice/wake\". Собственные методы notifications/* без низкоуровневого API официальный Python SDK слать не умеет; хост разбирает data.event (McpNotification.TryGetModuleEvent).",
+    "notifications/personality/changed": {
+      "status": "planned",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  },
+  "resources": {
+    "persona://current": {
+      "status": "planned"
+    }
+  }
+}
