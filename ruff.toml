@@ -1,1 +1,8 @@
-$file:/workspace/p/01/f/ruff.toml
+# Lint config for repo-level Python (scripts/, host test fixtures). Modules carry their own [tool.ruff] in pyproject.toml.
+line-length = 130
+target-version = "py311"
+extend-exclude = ["modules"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["UP037"]
