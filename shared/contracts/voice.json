@@ -540,19 +540,32 @@
       "process": "voice-wake"
     },
     "notifications/voice/error": {
-      "status": "planned",
+      "status": "implemented",
       "payload": {
         "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
         "properties": {
           "code": {
-            "type": "string"
+            "enum": [
+              "no_microphone",
+              "internal"
+            ],
+            "description": "no_microphone — устройство ввода не открывается/не читается (PortAudioError); internal — прочее"
           },
           "message": {
-            "type": "string"
+            "type": "string",
+            "description": "Текст исключения для лога/подсказки (без секретов)"
+          },
+          "ts": {
+            "$ref": "common.json#/$defs/iso8601"
           }
         }
       },
-      "process": "both"
+      "process": "both",
+      "description": "Ошибка голосового модуля, о которой хост должен знать отдельно от ответа инструмента. v1: listen.start при sounddevice.PortAudioError (нет/занят/отключён микрофон) шлёт code=no_microphone и затем завершается ошибкой «no_microphone: …». Новые коды добавляются в enum аддитивно; неизвестный код хост показывает как обычную ошибку."
     },
     "notifications/voice/vad": {
       "status": "implemented",

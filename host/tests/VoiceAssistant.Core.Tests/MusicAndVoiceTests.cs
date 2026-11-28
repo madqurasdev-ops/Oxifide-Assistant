@@ -156,6 +156,26 @@ public sealed class MusicAndVoiceTests : IAsyncLifetime
         Assert.Equal(brainPid, Status(ModuleNames.Brain).ProcessId);
     }
 
+    [Fact]
+    public async Task Voice_error_no_microphone_sets_the_mic_flag_without_an_error_line()
+    {
+        var micFile = Path.Combine(_t.DataDir, "mic.txt");
+        await File.WriteAllTextAsync(micFile, "coded");
+        var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Voice, env: new() { ["FAKE_MIC_FILE"] = micFile })));
+        var pipeline = new AssistantPipeline(mm);
+        var errors = new List<string>();
+        pipeline.ErrorOccurred += errors.Add;
+        using var cts = new CancellationTokenSource();
+        var loop = pipeline.RunWakeLoopAsync(cts.Token);
+        await TestModules.WaitUntil(() => Task.FromResult(pipeline.MicUnavailable), 20, "no_microphone flag");
+        Assert.Empty(errors);
+        Assert.NotEqual(AssistantState.Error, pipeline.State);
+        await File.WriteAllTextAsync(micFile, "ok");
+        await TestModules.WaitUntil(() => Task.FromResult(!pipeline.MicUnavailable), 15, "mic picked up");
+        cts.Cancel();
+        await loop;
+    }
+
     [Theory]
     [InlineData("VA_TTS_ENGINE", "voice")]
     [InlineData("VA_VOICE_REF", "voice")]

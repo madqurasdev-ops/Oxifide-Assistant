@@ -48,6 +48,7 @@ public static class VoiceTools
 /// <summary>Values of data.event in notifications/message from voice (§7 notifications/voice/*).</summary>
 public static class VoiceEvents
 {
+    public const string Error = "voice/error";
     public const string FinalTranscript = "voice/final_transcript";
     public const string TtsAudioEnd = "voice/tts_audio_end";
     public const string TtsAudioStart = "voice/tts_audio_start";

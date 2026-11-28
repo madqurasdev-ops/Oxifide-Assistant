@@ -136,7 +136,7 @@ public sealed class AssistantPipeline
         VoiceEvent?.Invoke(ev, payload.ValueKind == JsonValueKind.Undefined ? payload : payload.Clone());
         switch (ev)
         {
-            case "voice/error" when payload.ValueKind == JsonValueKind.Object
+            case VoiceEvents.Error when payload.ValueKind == JsonValueKind.Object
                                     && payload.TryGetProperty("code", out var code)
                                     && LooksLikeNoMicrophone(code.GetString()):
                 SetMicUnavailable(true);

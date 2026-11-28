@@ -13,7 +13,7 @@ import anyio.from_thread
 import anyio.to_thread
 
 from . import __version__
-from ._mcp_compat import Context, create_server, expose_errors, health_payload
+from ._mcp_compat import Context, ToolError, create_server, expose_errors, health_payload
 from .config import load_config
 from .engine import Busy, VoiceEngine
 from .lazy import MissingDependency
@@ -36,6 +36,31 @@ def _emitter(ctx: Context | None) -> Callable[[str, dict[str, Any]], None]:
     return emit
 
 
+def is_no_microphone(exc: BaseException) -> bool:
+    """sounddevice.PortAudioError (opening or reading the input stream), also when wrapped by our own code.
+    Detected by type name so sounddevice is not imported here (it is an optional extra)."""
+    seen: set[int] = set()
+    e: BaseException | None = exc
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        if type(e).__name__ == "PortAudioError":
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
+async def report_no_microphone(ctx: Context | None, exc: BaseException) -> ToolError:
+    """notifications/voice/error {code: no_microphone} (voice.json) + a ToolError whose text starts with the code."""
+    message = f"{type(exc).__name__}: {exc}"
+    log.warning("no microphone: %s", message)
+    if ctx is not None:
+        try:
+            await ctx.info(json.dumps({"event": "voice/error", "code": "no_microphone", "message": message}, ensure_ascii=False))
+        except Exception as e:  # the tool error below still carries the code
+            log.debug("emit voice/error failed: %s", e)
+    return ToolError(f"no_microphone: {message}")
+
+
 def create_app(engine: VoiceEngine | None = None) -> Any:
     eng = engine or VoiceEngine(load_config())
     mcp = create_server("va-voice", "Local voice I/O: wake-word (openWakeWord), STT (faster-whisper), TTS (Piper).")
@@ -56,8 +81,13 @@ def create_app(engine: VoiceEngine | None = None) -> Any:
         emit = _emitter(ctx)
         lang = None if language in (None, "", "auto") else language
         wake_timeout_s = timeout_ms / 1000 if timeout_ms else None
-        return await anyio.to_thread.run_sync(
-            lambda: eng.listen(not followup, wake_timeout_s, max_utterance_ms / 1000, emit, lang))
+        try:
+            return await anyio.to_thread.run_sync(
+                lambda: eng.listen(not followup, wake_timeout_s, max_utterance_ms / 1000, emit, lang))
+        except Exception as e:
+            if is_no_microphone(e):
+                raise await report_no_microphone(ctx, e) from e
+            raise
 
     @mcp.tool(name="listen.stop")
     async def listen_stop() -> dict[str, Any]:

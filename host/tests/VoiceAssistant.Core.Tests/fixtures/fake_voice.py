@@ -51,6 +51,9 @@ async def listen_start(ctx: Context, timeout_ms: int | None = None, language: st
         mode = open(mic, encoding="utf-8").read().strip() if os.path.exists(mic) else "ok"
         if mode == "exposed":
             raise ToolError("PortAudioError: Error querying device -1")
+        if mode == "coded":  # current va_voice: voice/error {code: no_microphone} + coded ToolError
+            await event(ctx, "voice/error", code="no_microphone", message="PortAudioError: Error querying device -1")
+            raise ToolError("no_microphone: PortAudioError: Error querying device -1")
         if mode == "hidden":
             raise RuntimeError("PortAudioError: Error querying device -1")
         state["stop"].clear()
