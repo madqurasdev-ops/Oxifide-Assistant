@@ -1,6 +1,7 @@
 using VoiceAssistant.Core.Contracts;
 using VoiceAssistant.Core.Mcp;
 using VoiceAssistant.Core.Modules;
+using VoiceAssistant.Core.Skills;
 
 namespace VoiceAssistant.Core.Pipeline;
 
@@ -37,12 +38,51 @@ public sealed class AssistantPipeline
     public event Action<AssistantState>? StateChanged;
     public event Action<ChatLine>? LineAdded;
     public event Action<string>? ErrorOccurred;
+    /// <summary>A local timer fired (UI: tray notification / popup). The line is also added and spoken.</summary>
+    public event Action<LocalTimer>? TimerFired;
 
-    public AssistantPipeline(ModuleManager modules, PipelineOptions? options = null)
+    /// <summary>Timers started by the Brain's local timer skill (live in the host: modules idle-unload).</summary>
+    public LocalTimers Timers { get; }
+
+    public AssistantPipeline(ModuleManager modules, PipelineOptions? options = null, LocalTimers? timers = null)
     {
         _modules = modules;
         Options = options ?? new PipelineOptions();
+        Timers = timers ?? new LocalTimers();
+        Timers.Fired += OnTimerFired;
         _modules.Notification += OnModuleNotification;
+    }
+
+    private void OnTimerFired(LocalTimer t)
+    {
+        LineAdded?.Invoke(new ChatLine("assistant", t.FireText, DateTimeOffset.Now, "таймер"));
+        TimerFired?.Invoke(t);
+        if (Options.SpeakReplies) _ = SpeakAsync(t.FireText);
+    }
+
+    /// <summary>Apply actions returned by a local skill; may replace the spoken text (e.g. nothing to cancel).</summary>
+    private string ApplySkillActions(LocalSkillInfo skill, string text)
+    {
+        foreach (var a in skill.Actions ?? [])
+        {
+            try
+            {
+                switch (a.Type)
+                {
+                    case SkillAction.TimerStart when a.Seconds is > 0 && !string.IsNullOrWhiteSpace(a.FireText):
+                        Timers.Start(TimeSpan.FromSeconds(a.Seconds.Value), a.FireText!, a.Label, a.Id);
+                        break;
+                    case SkillAction.TimerCancel:
+                        if (Timers.CancelAll() == 0 && !string.IsNullOrWhiteSpace(a.NoneText)) text = a.NoneText!;
+                        break;
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                ErrorOccurred?.Invoke($"Навык {skill.Name}: {ex.Message}");
+            }
+        }
+        return text;
     }
 
     private void SetState(AssistantState s)
@@ -83,20 +123,32 @@ public sealed class AssistantPipeline
             SetState(AssistantState.Thinking);
 
             var context = await ComposeAsync(text, ct);
-            var reply = await _modules.CallAsync<CompleteResult>(ModuleNames.Brain, BrainTools.Complete, new
+            var reply = await _modules.CallAsync<BrainReply>(ModuleNames.Brain, BrainTools.Complete, new
             {
                 messages = context.Messages,
                 temperature = context.ChatOptions?.Temperature,
                 max_tokens = context.ChatOptions?.MaxTokens,
             }, Options.ChatTimeout, ct);
 
-            LineAdded?.Invoke(new ChatLine("assistant", reply.Text, DateTimeOffset.Now, $"{reply.Provider} · {reply.Model}"));
-            _ = RememberAsync(text, reply.Text); // memory upkeep must not delay the answer
+            var spoken = reply.Text;
+            if (reply.Skill is { } skill)
+            {
+                // Local skill (time, timer, calculator…): not stored in memory — it would only crowd
+                // out real conversation and trigger summarization for nothing.
+                spoken = ApplySkillActions(skill, reply.Text);
+                var shown = spoken == reply.Text ? skill.Display ?? reply.Text : spoken;
+                LineAdded?.Invoke(new ChatLine("assistant", shown, DateTimeOffset.Now, $"навык · {skill.Name}"));
+            }
+            else
+            {
+                LineAdded?.Invoke(new ChatLine("assistant", reply.Text, DateTimeOffset.Now, $"{reply.Provider} · {reply.Model}"));
+                _ = RememberAsync(text, reply.Text); // memory upkeep must not delay the answer
+            }
 
-            if (speak && Options.SpeakReplies && !string.IsNullOrWhiteSpace(reply.Text))
-                await SpeakAsync(reply.Text, ct);
+            if (speak && Options.SpeakReplies && !string.IsNullOrWhiteSpace(spoken))
+                await SpeakAsync(spoken, ct);
             SetState(AssistantState.Idle);
-            return reply.Text;
+            return spoken;
         }
         catch (OperationCanceledException)
         {
@@ -189,13 +241,14 @@ public sealed class AssistantPipeline
         var req = await _modules.CallAsync<SummarizeNowResult>(ModuleNames.Memory, MemoryTools.SummarizeNow,
             new { session_id = Options.SessionId }, Options.ToolTimeout);
         if (!req.NeedsLlm || string.IsNullOrWhiteSpace(req.Prompt)) return;
-        var s = await _modules.CallAsync<CompleteResult>(ModuleNames.Brain, BrainTools.Complete, new
+        var s = await _modules.CallAsync<BrainReply>(ModuleNames.Brain, BrainTools.Complete, new
         {
             system = req.System,
             messages = new[] { new ChatMessage("user", req.Prompt!) },
             max_tokens = req.MaxTokens,
             temperature = 0.2,
         }, Options.ChatTimeout);
+        if (s.Skill is not null) return; // not an LLM summary (local skill / Brain not configured): keep raw history
         await _modules.CallAsync<UpsertSummaryResult>(ModuleNames.Memory, MemoryTools.UpsertSummary, new
         {
             session_id = req.SessionId,

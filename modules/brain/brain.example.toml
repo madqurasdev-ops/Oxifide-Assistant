@@ -3,6 +3,9 @@ order = ["nvidia", "gemini", "openrouter"]
 timeout_s = 60
 cooldown_s = 60          # skip a provider after rate-limit / 5xx for this long
 
+[skills]
+enabled = true           # time/date/weekday/timer/calculator answered locally, no LLM/keys (env BRAIN_LOCAL_SKILLS=0 to disable)
+
 [providers.nvidia]
 kind = "openai"
 base_url = "https://integrate.api.nvidia.com/v1"
