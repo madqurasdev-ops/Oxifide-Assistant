@@ -403,3 +403,52 @@ def test_models_status_tts_shape_without_load(tmp_path):
     assert set(tts) >= {"engine_requested", "engine_active", "fallback", "reference_set", "backend"}
     assert tts["engine_requested"] == "auto" and tts["engine_active"] is None
     assert tts["fallback"] is None and tts["backend"] is None
+
+
+
+def _popen_script(tmp_path, name, source):
+    script = tmp_path / name
+    script.write_text(source)
+
+    def popen(args, **kw):
+        kw.pop("creationflags", None)
+        return subprocess.Popen([sys.executable, str(script)], **kw)
+    return popen
+
+
+def test_worker_killed_during_load_does_not_hang(tmp_path):
+    src = textwrap.dedent("""
+        import json, os, sys
+        out = os.fdopen(os.dup(1), "wb", buffering=0)
+        out.write(json.dumps({"type": "hello", "pid": os.getpid(), "n": 0}).encode() + b"\\n")
+        out.flush()
+        sys.stdin.readline()
+        os._exit(9)
+    """)
+    cfg = cfg_with(tmp_path, device="cuda", load_timeout_s=5)
+    t0 = time.monotonic()
+    with pytest.raises(TtsUnavailable) as e:
+        XttsBackend(cfg, collect_reference_files(str(ref_dir(tmp_path))),
+                    popen=_popen_script(tmp_path, "die.py", src))
+    assert time.monotonic() - t0 < 3
+    assert e.value.code == "xtts_load_failed"
+    assert "9" in e.value.message or "killed" in e.value.message
+
+
+def test_worker_hang_during_load_times_out(tmp_path):
+    src = textwrap.dedent("""
+        import json, os, sys, time
+        out = os.fdopen(os.dup(1), "wb", buffering=0)
+        out.write(json.dumps({"type": "hello", "pid": os.getpid(), "n": 0}).encode() + b"\\n")
+        out.flush()
+        sys.stdin.readline()
+        time.sleep(60)
+    """)
+    cfg = cfg_with(tmp_path, device="cuda", load_timeout_s=1)
+    t0 = time.monotonic()
+    with pytest.raises(TtsUnavailable) as e:
+        XttsBackend(cfg, collect_reference_files(str(ref_dir(tmp_path))),
+                    popen=_popen_script(tmp_path, "hang.py", src))
+    assert time.monotonic() - t0 < 3
+    assert e.value.code == "xtts_load_failed"
+    assert "timed out" in e.value.message

@@ -87,6 +87,9 @@ class WorkerClient:
         log.info("starting %s TTS worker: %s -m va_voice.tts_worker", self.name, python)
         self.proc = popen([python, "-m", "va_voice.tts_worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=None, env=env, creationflags=flags)
+        self._inbox: queue.Queue = queue.Queue()
+        self._reader = threading.Thread(target=self._read_frames, name=f"{self.name}-stdout", daemon=True)
+        self._reader.start()
         try:
             hello = self._recv(timeout=60)
             if hello[0].get("type") != "hello":
@@ -109,30 +112,71 @@ class WorkerClient:
         self.sample_rate = int(head.get("sample_rate", self.sample_rate))
 
     def _send(self, obj: dict[str, Any]) -> None:
-        assert self.proc.stdin is not None
-        self.proc.stdin.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
-        self.proc.stdin.flush()
+        try:
+            assert self.proc.stdin is not None
+            self.proc.stdin.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
+            self.proc.stdin.flush()
+        except (BrokenPipeError, OSError) as e:
+            raise TtsUnavailable(self.failure_code, self._dead_message(self.proc.poll()) + f" ({e})") from e
+
+    def _dead_message(self, code: int | None) -> str:
+        if code in (-9, 9, 137):
+            return (f"{self.name} worker was killed (SIGKILL, exit {code}); "
+                    "often out of memory — falling back")
+        return f"{self.name} worker exited (code {code}); see log above"
+
+    def _read_frames(self) -> None:
+        """Own thread: blocking reads on the pipe, frames go to _inbox. Cross-platform (no select() on Windows pipes)."""
+        out = self.proc.stdout
+        try:
+            while out is not None:
+                line = out.readline()
+                if not line:
+                    break
+                try:
+                    head = json.loads(line)
+                except ValueError:
+                    self._inbox.put(("error", TtsUnavailable(
+                        self.failure_code, f"{self.name} worker sent invalid JSON: {line[:200]!r}")))
+                    continue
+                n = int(head.get("n", 0))
+                payload = out.read(n) if n else b""
+                if n and len(payload) < n:
+                    break
+                self._inbox.put(("ok", (head, payload)))
+        except Exception as e:  # pipe closed while we read
+            self._inbox.put(("error", e))
+        finally:
+            self._inbox.put(("eof", self.proc.poll()))
 
     def _recv(self, timeout: float | None = None) -> tuple[dict[str, Any], bytes]:
-        """Read one framed message; a watchdog kills the worker if it hangs past `timeout`."""
-        out = self.proc.stdout
-        assert out is not None
-        timer = threading.Timer(timeout, self._kill) if timeout else None
-        if timer:
-            timer.daemon = True
-            timer.start()
-        try:
-            line = out.readline()
-            if not line:
-                code = self.proc.poll()
-                raise TtsUnavailable(self.failure_code, f"{self.name} worker exited (code {code}); see log above")
-            head = json.loads(line)
-            n = int(head.get("n", 0))
-            payload = out.read(n) if n else b""
-            return head, payload
-        finally:
-            if timer:
-                timer.cancel()
+        """Wait for one framed message. If the worker dies or the deadline passes, raise — do not hang."""
+        deadline = time.monotonic() + timeout if timeout is not None else None
+        while True:
+            if deadline is not None:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    self._kill()
+                    raise TtsUnavailable(self.failure_code,
+                                         f"{self.name} worker timed out after {timeout:.0f}s")
+                wait = min(0.25, left)
+            else:
+                wait = 0.25
+            try:
+                kind, data = self._inbox.get(timeout=wait)
+            except queue.Empty:
+                rc = self.proc.poll()
+                if rc is not None and self._inbox.empty():
+                    raise TtsUnavailable(self.failure_code, self._dead_message(rc)) from None
+                continue
+            if kind == "ok":
+                return data
+            if kind == "eof":
+                raise TtsUnavailable(self.failure_code, self._dead_message(data))
+            if kind == "error":
+                if isinstance(data, TtsUnavailable):
+                    raise data
+                raise TtsUnavailable(self.failure_code, f"{type(data).__name__}: {data}") from data
 
     def _synth(self, text: str, params: dict[str, Any], cancel: threading.Event, timeout: float) -> Iterator[bytes]:
         uid = uuid.uuid4().hex[:8]
