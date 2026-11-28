@@ -1,12 +1,15 @@
 """Personality configuration: defaults < personality.toml < persona overrides saved at runtime."""
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import tomllib
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger("va_personality.config")
 
 DEFAULT_SYSTEM_PROMPT = (
     "Ты — {name}, голосовой ассистент-компаньон на компьютере пользователя.\n"
@@ -36,33 +39,9 @@ class Persona:
 
 
 @dataclass
-class MemorySettings:
-    db_path: str = ""
-    recent_messages: int = 12
-    summarize_after: int = 24
-    keep_recent: int = 8
-    top_k: int = 4
-    min_score: float = 0.25
-    embed_turns: bool = True
-
-
-@dataclass
-class EmbeddingSettings:
-    mode: str = "local-hash"  # local-hash | fastembed | external
-    fastembed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    hash_dim: int = 256
-
-
-@dataclass
 class PersonalityConfig:
     persona: Persona = field(default_factory=Persona)
-    memory: MemorySettings = field(default_factory=MemorySettings)
-    embedding: EmbeddingSettings = field(default_factory=EmbeddingSettings)
     data_dir: Path = field(default_factory=lambda: default_data_dir())
-
-    @property
-    def db_path(self) -> Path:
-        return Path(self.memory.db_path).expanduser() if self.memory.db_path else self.data_dir / "personality.sqlite3"
 
     @property
     def persona_override_path(self) -> Path:
@@ -86,8 +65,7 @@ def load_config(path: Path | None = None) -> PersonalityConfig:
     if path is not None:
         with open(path, "rb") as f:
             data = tomllib.load(f)
-    return PersonalityConfig(
-        persona=Persona(**data.get("persona", {})),
-        memory=MemorySettings(**data.get("memory", {})),
-        embedding=EmbeddingSettings(**data.get("embedding", {})),
-    )
+    for moved in ("memory", "embedding"):
+        if moved in data:
+            log.warning("[%s] in personality.toml is ignored: memory moved to modules/memory (memory.toml)", moved)
+    return PersonalityConfig(persona=Persona(**data.get("persona", {})))

@@ -1,19 +1,19 @@
 # Personality (va-personality)
 
-Персона + память диалога. SQLite в `$VA_DATA_DIR/personality.sqlite3`; правки персоны — `persona.override.json` рядом.
-Эмбеддинги: `local-hash` (по умолчанию) · `fastembed` (`pip install -e .[fastembed]`) · `external` (через хост и Brain.embed).
+Персона и сборка промпта. Памяти здесь нет: она в `modules/memory`, хост сам достаёт из неё данные и передаёт в
+`persona.compose` (ARCHITECTURE §4.1). Правки персоны — `$VA_DATA_DIR/persona.override.json`.
+
+Контракт: `shared/contracts/personality.json`.
 
 ## Tools
 | Tool | Вход | Выход |
 |---|---|---|
-| `build_context` | `user_text`, `session_id="default"`, `query_embedding?{space,vector}` | `{messages[], chat_options{temperature,max_tokens}, memories_used[]}` |
-| `remember` | `user_text`, `assistant_text`, `session_id` | `{stored_ids, summarize_request?, embed_requests[]}` |
-| `apply_summary` | `request_id`, `summary` | `{memory_id, summarized_count, embed_requests[]}` |
-| `store_embeddings` | `items[{memory_id, vector}]`, `space` | `{updated}` |
-| `memory_add` | `text`, `kind="fact"` | `{memory_id, embed_requests[]}` |
-| `memory_search` | `query`, `k=5`, `query_embedding?` | `{results[{memory_id, kind, text, score}]}` |
-| `memory_forget` | `memory_id` | `{deleted}` |
-| `get_persona` / `update_persona(patch)` | — / `{name?, language?, style?, system_prompt?, temperature?, max_tokens?}` | persona |
-| `stats` | — | счётчики + `embedding_space` |
+| `health` | — | `{ok, version, rss_bytes, detail}` |
+| `persona.get` | — | `{name, style, system_prompt, language, temperature, max_tokens}` |
+| `persona.set` | `name?`, `style?`, `system_prompt?`, `language?`, `temperature?`, `max_tokens?` | персона |
+| `persona.compose` | `user_text`, `profile?` (memory.get_profile), `memories?` (memory.search.hits), `locale?`, `summary?`, `history?` (memory.get_session) | `{system, style_hints, safety_prefix, messages[], chat_options, memories_used[]}` |
+| `persona.reset` | — | персона по умолчанию |
 
-Суммаризация (модуль не зовёт Мозги сам): `remember` → `summarize_request` → хост: `brain.summarize` → `apply_summary`.
+Переименования (было → стало): `get_persona` → `persona.get`, `update_persona(patch)` → `persona.set(поля)`,
+`build_context` → `persona.compose` (память передаёт хост). `remember`/`memory_*`/`apply_summary`/`store_embeddings`/`stats`
+→ `modules/memory` (см. его README).

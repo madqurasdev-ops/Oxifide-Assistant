@@ -61,7 +61,7 @@ class FastEmbedEmbedder:
             try:
                 from fastembed import TextEmbedding
             except ImportError as e:
-                raise RuntimeError("embedding.mode=fastembed needs `pip install va-personality[fastembed]`") from e
+                raise RuntimeError("embedding.mode=fastembed needs `pip install va-memory[fastembed]`") from e
             self._model = TextEmbedding(self.model_name)
         return [list(map(float, v)) for v in self._model.embed(texts)]
 
@@ -78,7 +78,7 @@ def build_embedder(cfg: EmbeddingSettings) -> EmbeddingProvider | None:
 
 
 def cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(y * y for y in b))
     return dot / (na * nb) if na and nb else 0.0

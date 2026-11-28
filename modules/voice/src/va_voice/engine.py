@@ -4,7 +4,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import uuid
+from collections import OrderedDict
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from .audio import BLOCK_BYTES, build_audio
@@ -20,6 +23,7 @@ log = logging.getLogger("va_voice.engine")
 VAD_FRAME_MS = 20
 VAD_FRAME_BYTES = SAMPLE_RATE * VAD_FRAME_MS // 1000 * 2
 Emit = Callable[[str, dict[str, Any]], None]
+KEEP_UTTERANCES = 4  # last recorded utterances kept in RAM for transcribe(utterance_id)
 
 
 class Busy(RuntimeError):
@@ -39,6 +43,7 @@ class VoiceEngine:
         self._cancel_listen = threading.Event()
         self._stop_speaking = threading.Event()
         self.activity = "idle"
+        self._utterances: OrderedDict[str, bytes] = OrderedDict()
         self._reaper = threading.Thread(target=self._reap_idle, daemon=True)
         self._reaper.start()
 
@@ -90,8 +95,9 @@ class VoiceEngine:
         return running
 
     def listen(self, wait_for_wake: bool = True, wake_timeout_s: float | None = None,
-               max_utterance_s: float = 15.0, emit: Emit | None = None) -> dict[str, Any]:
+               max_utterance_s: float = 15.0, emit: Emit | None = None, language: str | None = None) -> dict[str, Any]:
         emit = emit or (lambda e, d: None)
+        uid = uuid.uuid4().hex
         if not self._listen_lock.acquire(blocking=False):
             raise Busy("listen() is already running")
         self._cancel_listen.clear()
@@ -105,21 +111,30 @@ class VoiceEngine:
                     self.activity = "waiting_wake"
                     hit = self._wait_wake(mic, wake_timeout_s)
                     if hit is None:
-                        return {"status": "cancelled" if self._cancel_listen.is_set() else "timeout",
+                        return {"utterance_id": uid, "status": "cancelled" if self._cancel_listen.is_set() else "timeout",
                                 "wake_word": None, "text": "", "language": None, "duration_s": 0.0}
                     wake_word = hit[0]
-                    emit("voice.wake_detected", {"wake_word": hit[0], "score": round(hit[1], 3)})
+                    emit("voice/wake", {"ts": datetime.now(UTC).isoformat(), "phrase": hit[0],
+                                        "score": round(hit[1], 3)})
                 self.activity = "listening"
-                seg = self._record(mic, vad, max_utterance_s, emit)
+                seg = self._record(mic, vad, max_utterance_s, emit, uid)
             if self._cancel_listen.is_set():
-                return {"status": "cancelled", "wake_word": wake_word, "text": "", "language": None, "duration_s": 0.0}
+                return {"utterance_id": uid, "status": "cancelled", "wake_word": wake_word, "text": "", "language": None,
+                        "duration_s": 0.0}
             if seg.state is SegState.NO_SPEECH or not seg.audio():
-                return {"status": "no_speech", "wake_word": wake_word, "text": "", "language": None, "duration_s": 0.0}
-            emit("voice.speech_ended", {"duration_s": seg.duration_s})
+                return {"utterance_id": uid, "status": "no_speech", "wake_word": wake_word, "text": "", "language": None,
+                        "duration_s": 0.0}
+            emit("voice/vad", {"state": "silence", "utterance_id": uid, "duration_s": seg.duration_s})
+            audio = seg.audio()
+            self._utterances[uid] = audio
+            while len(self._utterances) > KEEP_UTTERANCES:
+                self._utterances.popitem(last=False)
             self.activity = "transcribing"
-            result = self.stt.transcribe(seg.audio())
+            result = self.stt.transcribe(audio, language)
             status = "ok" if result["text"] else "no_speech"
-            return {"status": status, "wake_word": wake_word, **result}
+            emit("voice/final_transcript", {"utterance_id": uid, "text": result["text"],
+                                            "language": result.get("language"), "confidence": None})
+            return {"utterance_id": uid, "status": status, "wake_word": wake_word, **result}
         finally:
             self.activity = "idle"
             self.wake.reset()
@@ -136,7 +151,14 @@ class VoiceEngine:
                 return hit
         return None
 
-    def _record(self, mic: Any, vad: Vad, max_utterance_s: float, emit: Emit) -> UtteranceSegmenter:
+    def transcribe_utterance(self, utterance_id: str, language: str | None = None) -> dict[str, Any]:
+        """Re-run STT on a recorded utterance kept in RAM (raw PCM never crosses MCP)."""
+        audio = self._utterances.get(utterance_id)
+        if audio is None:
+            raise KeyError(f"Unknown or expired utterance_id: {utterance_id}")
+        return {"utterance_id": utterance_id, **self.stt.transcribe(audio, language)}
+
+    def _record(self, mic: Any, vad: Vad, max_utterance_s: float, emit: Emit, uid: str = "") -> UtteranceSegmenter:
         v = self.cfg.vad
         seg = UtteranceSegmenter(VAD_FRAME_MS, v.silence_ms, v.min_speech_ms, v.pre_roll_ms,
                                  v.no_speech_timeout_s, max_utterance_s)
@@ -149,7 +171,7 @@ class VoiceEngine:
                 before = seg.state
                 seg.feed(frame, vad.is_speech(frame))
                 if before is SegState.WAITING and seg.state is SegState.SPEECH:
-                    emit("voice.speech_started", {})
+                    emit("voice/vad", {"state": "speech", "utterance_id": uid})
                 if seg.finished:
                     break
         return seg
@@ -162,19 +184,27 @@ class VoiceEngine:
 
     def speak(self, text: str, emit: Emit | None = None) -> dict[str, Any]:
         emit = emit or (lambda e, d: None)
+        uid = uuid.uuid4().hex
         with self._speak_lock:
             self._stop_speaking.clear()
             self.activity = "synthesizing"
             try:
                 pcm, rate = self.tts.synthesize(text)
                 self.activity = "speaking"
-                emit("voice.speaking_started", {})
+                emit("voice/tts_audio_start", {"utterance_id": uid})
                 finished = self._speaker.play(pcm, rate, self._stop_speaking)
                 status = "done" if finished else "stopped"
-                emit("voice.speaking_ended", {"status": status})
-                return {"status": status, "duration_s": round(len(pcm) / 2 / rate, 2)}
+                emit("voice/tts_audio_end", {"utterance_id": uid, "status": status})
+                return {"utterance_id": uid, "status": status, "duration_s": round(len(pcm) / 2 / rate, 2)}
             finally:
                 self.activity = "idle"
+
+    def voices(self) -> list[dict[str, Any]]:
+        """Local Piper voices: *.onnx with a matching .onnx.json in the models dir."""
+        current = self.cfg.resolve_model(self.cfg.tts.model)
+        found = sorted(p for p in self.cfg.models_dir.glob("**/*.onnx") if p.with_name(p.name + ".json").exists()) \
+            if self.cfg.models_dir.exists() else []
+        return [{"id": p.stem, "path": str(p), "current": p == current} for p in found]
 
     def synthesize_to_file(self, text: str, path: str) -> dict[str, Any]:
         pcm, rate = self.tts.synthesize(text)

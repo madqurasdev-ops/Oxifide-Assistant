@@ -2,7 +2,7 @@
 
 Документ фиксирует каркас первой версии: минимально рабочий desktop-компаньон «Голос + Личность + Мозги (облако)» с векторной памятью и суммаризацией. Реализация модулей в этот документ не входит.
 
-Дата: 26 ноября 2026 (Europe/Moscow). Обновление ТЗ в тот же вечер: GitHub-монорепо `<repo-name>`, личность «Артём» (неофициальный образ в духе Metro), локальный TTS с клонированием голоса при условии, что игровые записи и обученные на них модели не попадают в git. Источники — в конце файла.
+Дата: 26 ноября 2026 (Europe/Moscow). Обновление ТЗ в тот же вечер: GitHub-монорепо `Oxifide-Assistant`, личность «Артём» (неофициальный образ в духе Metro), локальный TTS с клонированием голоса при условии, что игровые записи и обученные на них модели не попадают в git. Источники — в конце файла.
 
 ---
 
@@ -13,10 +13,10 @@
 - Общение между хостом и модулями — только через MCP (плюс отдельный локальный канал для сырого аудио, см. §5.5).
 - Модули v1: Голос (wake-word + STT + TTS), Личность, Мозги (NVIDIA / Gemini / OpenRouter), Память (векторная + суммаризация).
 - UI ближе к Capri по духу (панель «Mainframe»), **без персонажа / аватара на экране**. Голос и характер — Артёма (см. §2.4), не спрайт.
-- Монорепо на GitHub, имя пока **`<repo-name>`**. Хост и каждый модуль в своей папке.
+- Монорепо на GitHub: **`Oxifide-Assistant`**. Хост и каждый модуль в своей папке.
 - Секреты (ключи NVIDIA / Gemini / OpenRouter) и пользовательские голосовые материалы — только локально, не в репозитории (см. §4.2–4.4).
 - В простое: **< 200 МБ RAM**. Локальные модели — как у Capri (см. §2); клонирующий TTS тяжёлый и живёт только на время реплики.
-- Стек: Avalonia (C# / .NET) + Python, точечно Rust.
+- Стек: Avalonia (C# / .NET 8) + Python 3.11, точечно Rust.
 
 ---
 
@@ -142,7 +142,7 @@ Mainframe — домашняя панель настроек и сервисов
 
 ### 3.1. Официальные MCP SDK
 
-**Python (модули-серверы):** официальный пакет [`mcp`](https://github.com/modelcontextprotocol/python-sdk), документация [py.sdk.modelcontextprotocol.io](https://py.sdk.modelcontextprotocol.io/). Python 3.11+. Установка: `uv add "mcp[cli]"` / `pip install "mcp[cli]"`. Транспорты: **stdio**, **Streamable HTTP**, устаревший SSE. Сервер: `MCPServer` + декораторы `@mcp.tool()` / `@mcp.resource()`.
+**Python (модули-серверы):** официальный пакет [`mcp`](https://github.com/modelcontextprotocol/python-sdk), документация [py.sdk.modelcontextprotocol.io](https://py.sdk.modelcontextprotocol.io/). Python 3.11. Установка: `uv add "mcp[cli]"` / `pip install "mcp[cli]"`. Транспорты: **stdio**, **Streamable HTTP**, устаревший SSE. Сервер: `MCPServer` + декораторы `@mcp.tool()` / `@mcp.resource()`.
 
 **C# / .NET (хост-клиент):** официальный SDK [modelcontextprotocol/csharp-sdk](https://github.com/modelcontextprotocol/csharp-sdk), доки [csharp.sdk.modelcontextprotocol.io](https://csharp.sdk.modelcontextprotocol.io/), NuGet:
 
@@ -218,10 +218,10 @@ var client = await McpClient.CreateAsync(transport);
 
 ## 4. Структура монорепо
 
-Репозиторий будет на GitHub как монорепо. Имя ещё не выбрано — везде плейсхолдер **`<repo-name>`** (например `github.com/<owner>/<repo-name>`). Локальная рабочая копия сейчас: `/workspace/voice-assistant`.
+Репозиторий будет на GitHub как монорепо. Имя — **`Oxifide-Assistant`** (`github.com/madqurasdev-ops/Oxifide-Assistant`, публичный). Локальная рабочая копия сейчас: `/workspace/voice-assistant`.
 
 ```
-<repo-name>/
+Oxifide-Assistant/
   .github/workflows/ci.yml   сборка хоста + линт/тесты Python-модулей
   .gitignore
   .env.example               только имена переменных, без значений
@@ -288,8 +288,8 @@ API-ключи **NVIDIA**, **Gemini**, **OpenRouter**:
 
 Скелет: `.github/workflows/ci.yml`. Два джоба на `push` и `pull_request` в основную ветку:
 
-1. **host** (Ubuntu, опционально matrix под Windows позже): `actions/setup-dotnet` (.NET 8 или 9, как зафиксирует P1), `dotnet restore && dotnet build && dotnet test` для проекта(ов) в `host/`. Пока `.csproj` нет — шаг должен корректно skip, а не краснеть (условие «файл существует»).
-2. **python-modules**: matrix по `modules/voice`, `modules/personality`, `modules/brain`, `modules/memory`. Python 3.12, установка из `pyproject.toml`, `ruff check` (или эквивалент) и `pytest`. Модуль без тестов / без pyproject — skip с пометкой, не падение всей матрицы, пока скелет не заполнен.
+1. **host** (Ubuntu, опционально matrix под Windows позже): `actions/setup-dotnet` (.NET 8, `8.0.x`; SDK закреплён `global.json`), venv модулей через `scripts/setup_dev.sh` (нужны интеграционным тестам), `dotnet restore && dotnet build && dotnet test` для `host/VoiceAssistant.sln`.
+2. **python-modules**: matrix по `modules/voice`, `modules/personality`, `modules/brain`, `modules/memory`. Python 3.11, установка `pip install -e .[dev]` из `pyproject.toml`, `ruff check` (обязательно, без skip) и `pytest`.
 
 Кэшировать NuGet и pip/uv. Не скачивать тяжёлые STT/TTS-модели в CI v1 (тесты на фикстурах и моках). Никаких `.env` в workflow.
 
@@ -527,9 +527,9 @@ Notifications: `notifications/memory/changed` `{ "op": "ingest"|"forget"|"summar
 
 ## 10. Стек по папкам (для кодеров)
 
-- `host/`: .NET 8/9, Avalonia, пакет `ModelContextProtocol`.
+- `host/`: .NET 8 (`net8.0`), Avalonia, пакет `ModelContextProtocol`.
 - `modules/voice`: Rust-бинарь `voice-wake`; Python MCP-сервер `voice-heavy` (sherpa-onnx, Parakeet; TTS: Silero/Piper fallback + опционально XTTS-v2 или F5-TTS_RUSSIAN по локальному референсу).
-- `modules/personality`, `modules/brain`, `modules/memory`: Python 3.11+, официальный `mcp`, stdio. Дефолт личности: Артём (`defaults/artem.md`).
+- `modules/personality`, `modules/brain`, `modules/memory`: Python 3.11, официальный `mcp`, stdio. Дефолт личности: Артём (`defaults/artem.md`).
 - `modules/memory`: sqlite-vec + multilingual embeddings.
 - `shared/contracts`: JSON Schema, semver контракта.
 - `tools/`: загрузка моделей (с SHA-256, как у Capri), скрипт замера RSS, форматирование.
@@ -546,8 +546,8 @@ Notifications: `notifications/memory/changed` `{ "op": "ingest"|"forget"|"summar
 4. **Оффлайн-мозги в v1?** ТЗ говорит «Мозги (облако)». Подтверждаем: без локальной LLM в первой версии, при отсутствии сети — честный отказ + возможность текстового черновика?
 5. **Порядок провайдеров по умолчанию и какие ключи уже есть?** NVIDIA с территории РФ / ряда сетей может быть недоступен — нужно подтвердить.
 6. **Личность.** Зафиксировано: Артём, тон в духе Metro / Last Light, без аватара на экране. Осталось уточнить: речь в первую очередь **по-русски** (голос Плахова как ориентир) или нужен и английский (Parson)? На «ты» по умолчанию?
-7. **Лицензия репозитория `<repo-name>`?** Это критично для TTS: XTTS-v2 (CPML) и F5-TTS (CC-BY-NC) — **некоммерческие**. Если репо/продукт предполагают коммерцию, дефолтный клон нельзя строить на них (тогда Piper + опциональный RVC на пользовательской модели, или иной Apache/MIT-движок).
-8. **GitHub:** какой `<owner>/<repo-name>`, публичный или приватный, кто ревьюит контракты и CI?
+7. **Лицензия репозитория `Oxifide-Assistant`?** Код репо — MIT (см. `LICENSE`); вопрос остаётся для моделей/весов. Это критично для TTS: XTTS-v2 (CPML) и F5-TTS (CC-BY-NC) — **некоммерческие**. Если репо/продукт предполагают коммерцию, дефолтный клон нельзя строить на них (тогда Piper + опциональный RVC на пользовательской модели, или иной Apache/MIT-движок).
+8. **GitHub:** `madqurasdev-ops/Oxifide-Assistant`, публичный; открыто — кто ревьюит контракты и CI?
 9. **Пиковый RAM / GPU:** подтверждаем, что 200 МБ — только простой; без клона пик ~1,5–2,5 ГБ; **с клонированием ~3–5 ГБ RAM и NVIDIA GPU (~2 ГБ VRAM, лучше 6+)**? Есть ли у целевой машины дискретная NVIDIA? Если нет — в v1 только Silero/Piper, клон откладываем.
 10. **Нужен ли системный трей / автозапуск / глобальные хоткеи в v1,** и какие именно?
 11. **Политика данных:** облачные free-тиры (NVIDIA, Gemini Free) могут использовать промпты для улучшения своих продуктов. Ок для v1? Нужен явный тоггл «не отправлять в провайдеров, которые учатся на данных»?

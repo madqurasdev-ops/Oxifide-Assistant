@@ -2,14 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://voice-assistant.local/contracts/common.json",
   "title": "Common types v1",
-  "description": "Общие типы контрактов MCP-модулей. Версия контракта 1.0.",
+  "description": "Общие типы контрактов MCP-модулей. Версия контракта 1.0 (docs/ARCHITECTURE.md §7).",
+  "version": "1.0",
+  "conventions": {
+    "transport": "MCP stdio (JSON-RPC 2.0, одна JSON-строка на сообщение). Хост шлёт protocolVersion 2025-06-18.",
+    "result": "Результат tool: structuredContent (объект) + тот же JSON текстом в content[0].text.",
+    "error": "Ошибка tool: isError=true, текст 'Error executing tool <name>: <Type>: <message>'. Хост срезает префикс SDK.",
+    "naming": "Имена tools — как в §7 (точка — разделитель пространства: listen.start). Аргументы — snake_case.",
+    "events": "v1: события §7 доставляются стандартным MCP notifications/message (level=info), data = JSON {\"event\": \"<имя без префикса notifications/>\", ...payload}. Пример: notifications/voice/wake → data.event = \"voice/wake\". Собственные методы notifications/* без низкоуровневого API официальный Python SDK слать не умеет; хост разбирает data.event (McpNotification.TryGetModuleEvent).",
+    "status": "implemented — tool обязан быть зарегистрирован сервером; planned — описан в §7, но в v1 не реализован (сервер его НЕ регистрирует).",
+    "origin": "§7 — tool/поле из docs/ARCHITECTURE.md §7; extension — расширение v1, нужное уже написанному коду (не в §7).",
+    "x-extension": "Поле input/output с x-extension=true — расширение §7-схемы, нужное v1-коду."
+  },
   "$defs": {
     "healthResult": {
       "type": "object",
-      "required": [
-        "ok",
-        "version"
-      ],
       "properties": {
         "ok": {
           "type": "boolean"
@@ -24,7 +31,11 @@
         "detail": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "ok",
+        "version"
+      ]
     },
     "iso8601": {
       "type": "string",
@@ -32,10 +43,6 @@
     },
     "chatMessage": {
       "type": "object",
-      "required": [
-        "role",
-        "content"
-      ],
       "properties": {
         "role": {
           "enum": [
@@ -51,26 +58,28 @@
         "name": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "role",
+        "content"
+      ]
+    },
+    "memoryKind": {
+      "enum": [
+        "profile",
+        "episode",
+        "summary"
+      ],
+      "description": "profile — факт о пользователе (бывш. fact), episode — реплика/ход диалога (бывш. turn), summary — сжатие сессии."
     },
     "memoryHit": {
       "type": "object",
-      "required": [
-        "id",
-        "kind",
-        "text",
-        "score"
-      ],
       "properties": {
         "id": {
           "type": "string"
         },
         "kind": {
-          "enum": [
-            "profile",
-            "episode",
-            "summary"
-          ]
+          "$ref": "common.json#/$defs/memoryKind"
         },
         "text": {
           "type": "string"
@@ -79,16 +88,60 @@
           "type": "number"
         },
         "ts": {
-          "$ref": "#/$defs/iso8601"
+          "$ref": "common.json#/$defs/iso8601"
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-extension": true
         }
-      }
+      },
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "score"
+      ]
+    },
+    "externalEmbedding": {
+      "type": "object",
+      "properties": {
+        "space": {
+          "type": "string"
+        },
+        "vector": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "space",
+        "vector"
+      ],
+      "description": "Вектор, посчитанный вне модуля памяти (brain.embed через хост). Сравнивается только внутри одного space."
+    },
+    "embedRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "description": "Только embedding.mode=external: хост зовёт brain.embed([text]) и memory.store_embeddings."
     },
     "error": {
       "type": "object",
-      "required": [
-        "code",
-        "message"
-      ],
       "properties": {
         "code": {
           "type": "string"
@@ -99,7 +152,11 @@
         "retryable": {
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
     }
   }
 }

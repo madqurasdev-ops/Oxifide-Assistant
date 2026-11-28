@@ -1,4 +1,4 @@
-"""SQLite-backed dialog log + vector memory."""
+"""SQLite-backed dialog log + vector memory (moved from modules/personality, logic unchanged + kinds/ts)."""
 from __future__ import annotations
 
 import sqlite3
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS ix_messages_session ON messages(session_id, summarized, id);
 CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL,              -- fact | summary | turn
+    kind TEXT NOT NULL,              -- profile | episode | summary (§7 memoryKind)
     session_id TEXT,
     text TEXT NOT NULL,
     created_at REAL NOT NULL,
@@ -56,6 +56,7 @@ class Memory:
     session_id: str | None
     text: str
     score: float = 0.0
+    created_at: float = 0.0
 
 
 def _pack(vec: list[float]) -> bytes:
@@ -80,12 +81,19 @@ class MemoryStore:
         self._db.close()
 
     # --- dialog log ---
-    def add_message(self, session_id: str, role: str, content: str) -> int:
+    def add_message(self, session_id: str, role: str, content: str, created_at: float | None = None) -> int:
         with self._lock, self._db:
             cur = self._db.execute(
                 "INSERT INTO messages(session_id, role, content, created_at) VALUES (?,?,?,?)",
-                (session_id, role, content, time.time()))
+                (session_id, role, content, created_at if created_at is not None else time.time()))
             return int(cur.lastrowid)
+
+    def previous_message(self, session_id: str, before_id: int) -> StoredMessage | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT id, session_id, role, content FROM messages WHERE session_id=? AND id<? ORDER BY id DESC LIMIT 1",
+                (session_id, before_id)).fetchone()
+        return StoredMessage(*row) if row else None
 
     def unsummarized(self, session_id: str, limit: int | None = None, newest: bool = True) -> list[StoredMessage]:
         order = "DESC" if newest else "ASC"
@@ -148,13 +156,21 @@ class MemoryStore:
 
     def get_memory(self, memory_id: int) -> Memory | None:
         with self._lock:
-            row = self._db.execute("SELECT id, kind, session_id, text FROM memories WHERE id=?", (memory_id,)).fetchone()
+            row = self._db.execute("SELECT id, kind, session_id, text, 0.0, created_at FROM memories WHERE id=?",
+                                   (memory_id,)).fetchone()
         return Memory(*row) if row else None
+
+    def memories_by_kind(self, kind: str, limit: int = 200) -> list[Memory]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, kind, session_id, text, 0.0, created_at FROM memories WHERE kind=? ORDER BY id LIMIT ?",
+                (kind, limit)).fetchall()
+        return [Memory(*r) for r in rows]
 
     def latest_summary(self, session_id: str) -> Memory | None:
         with self._lock:
             row = self._db.execute(
-                "SELECT id, kind, session_id, text FROM memories WHERE kind='summary' AND session_id=? "
+                "SELECT id, kind, session_id, text, 0.0, created_at FROM memories WHERE kind='summary' AND session_id=? "
                 "ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
         return Memory(*row) if row else None
 
@@ -163,20 +179,20 @@ class MemoryStore:
             return self._db.execute("DELETE FROM memories WHERE id=?", (memory_id,)).rowcount > 0
 
     def search(self, query_vec: list[float], space: str, k: int = 5, min_score: float = 0.0,
-               exclude_ids: set[int] | None = None) -> list[Memory]:
+               exclude_ids: set[int] | None = None, kinds: list[str] | None = None) -> list[Memory]:
         """Brute-force cosine search (fine for v1 scale; TODO: sqlite-vec when memory grows)."""
         exclude_ids = exclude_ids or set()
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, kind, session_id, text, vector FROM memories WHERE space=? AND vector IS NOT NULL",
+                "SELECT id, kind, session_id, text, vector, created_at FROM memories WHERE space=? AND vector IS NOT NULL",
                 (space,)).fetchall()
         scored = []
-        for mid, kind, sid, text, blob in rows:
-            if mid in exclude_ids:
+        for mid, kind, sid, text, blob, created in rows:
+            if mid in exclude_ids or (kinds and kind not in kinds):
                 continue
             score = cosine(query_vec, _unpack(blob))
             if score >= min_score:
-                scored.append(Memory(mid, kind, sid, text, round(score, 4)))
+                scored.append(Memory(mid, kind, sid, text, round(score, 4), created))
         scored.sort(key=lambda m: m.score, reverse=True)
         return scored[:k]
 

@@ -13,7 +13,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server  # type: ignore[no-redef]
     from mcp.server.fastmcp.exceptions import ToolError  # type: ignore[no-redef]
 
-__all__ = ["ToolError", "create_server", "expose_errors"]
+__all__ = ["Context", "ToolError", "create_server", "expose_errors", "health_payload"]
 
 
 def create_server(name: str, instructions: str) -> Any:
@@ -53,3 +53,25 @@ try:
     from mcp.server.mcpserver import Context
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import Context  # type: ignore[no-redef]
+
+
+def rss_bytes() -> int:
+    """Current resident set size of this process (Linux /proc; elsewhere peak RSS via resource, 0 if unknown)."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as f:
+            import os
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        import resource
+        import sys
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return int(peak if sys.platform == "darwin" else peak * 1024)
+    except Exception:  # noqa: BLE001  (Windows: no resource module)
+        return 0
+
+
+def health_payload(version: str, detail: str = "", ok: bool = True) -> dict[str, Any]:
+    """Common `health` result (shared/contracts/common.json#/$defs/healthResult)."""
+    return {"ok": ok, "version": version, "rss_bytes": rss_bytes(), "detail": detail}

@@ -13,11 +13,13 @@ host/                     Avalonia-хост (.NET 8)
   tests/                  интеграционные тесты хоста против реальных Python MCP-серверов
 modules/
   voice/                  wake-word (openWakeWord) · VAD (webrtcvad/energy) · STT (faster-whisper) · TTS (Piper)
-  personality/            персона · память (SQLite + векторы) · суммаризация через хост
+  personality/            персона · сборка промпта (persona.compose); памяти внутри нет
   brain/                  облачные LLM: NVIDIA → Gemini → OpenRouter с фолбэком
-shared/contracts/         mcp-contracts.json — единый источник правды по tools/событиям
+  memory/                 лог диалога · векторная память (local-hash) · сводки (суммаризацию оркестрирует хост)
+shared/contracts/         <module>.json + common.json — источник правды по tools/событиям (ARCHITECTURE §7);
+                          mcp-contracts.json и host ContractNames.g.cs генерируются scripts/gen_contracts.py
 docs/                     ARCHITECTURE.md + PLAN.md (Оркестратор), IMPLEMENTATION-v1.md, INTEGRATION.md (точки стыковки)
-scripts/                  setup_dev.sh, test_all.sh, check_contracts.py, smoke_mcp.py
+scripts/                  setup_dev.sh, test_all.sh, check_contracts.py, gen_contracts.py, smoke_mcp.py
 ```
 
 ## Быстрый старт
@@ -29,11 +31,11 @@ scripts/test_all.sh             # pytest модулей + проверка ко�
 dotnet run --project host/src/VoiceAssistant.Host
 ```
 
-- Python: brain/personality — 3.11+; **voice — 3.11** (openWakeWord тянет `tflite-runtime`, для Linux нет колёс под 3.12+).
+- Python: **3.11 для всех модулей** (`requires-python = ">=3.11,<3.12"`; openWakeWord тянет `tflite-runtime`, для Linux нет колёс под 3.12+). .NET 8 (`net8.0`, SDK 8.0.x закреплён в `global.json`, rollForward latestFeature).
 - Модели голоса не входят в репо. Whisper скачивается сам при первом STT; Piper-голос (`*.onnx` + `*.onnx.json`)
   положить в `$VA_MODELS_DIR` (по умолчанию `~/.local/share/voice-assistant/models`,
   на Windows `%LOCALAPPDATA%\VoiceAssistant\models`). Пред-обученные wake-модели openWakeWord качаются при первом запуске.
-- Конфиги модулей: `modules/*/<name>.example.toml` → `<name>.toml` рядом (или env `BRAIN_CONFIG`/`PERSONALITY_CONFIG`/`VOICE_CONFIG`).
+- Конфиги модулей: `modules/*/<name>.example.toml` → `<name>.toml` рядом (или env `BRAIN_CONFIG`/`PERSONALITY_CONFIG`/`MEMORY_CONFIG`/`VOICE_CONFIG`).
 - Ключи — только из окружения/`.env` (хост читает `.env` в корне и передаёт модулям). В коде и конфигах ключей нет.
 
 ## Память и нагрузка
@@ -46,3 +48,7 @@ dotnet run --project host/src/VoiceAssistant.Host
 
 Кандидаты: always-on wake-word + VAD как крошечный нативный процесс (onnxruntime/ `ort` без Python —
 openWakeWord в Python сам по себе ~145 МБ), аудио-захват/ресемплинг, быстрый векторный поиск при росте памяти.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Model weights and voice data are not part of the repo and keep their own licenses.
