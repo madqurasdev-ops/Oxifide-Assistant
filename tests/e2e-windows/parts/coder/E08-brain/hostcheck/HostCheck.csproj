@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- E08 host check: real AssistantPipeline (VoiceAssistant.Core) without cloud keys.
+       RepoRoot: -p:RepoRoot=PATH, or env VA_REPO_ROOT, or walk up from the working
+       directory / this project until a folder with host/ and modules/ is found. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RepoRoot Condition="'$(RepoRoot)' == '' and '$(VA_REPO_ROOT)' != ''">$(VA_REPO_ROOT)</RepoRoot>
+  </PropertyGroup>
+
+  <!-- Walk up from cwd (dotnet start directory), then from this .csproj. First hit wins. -->
+  <PropertyGroup Condition="'$(RepoRoot)' == ''">
+    <_R0>$([System.IO.Path]::GetFullPath('$(MSBuildStartupDirectory)'))</_R0>
+    <_R1>$([System.IO.Path]::GetFullPath('$(_R0)/..'))</_R1>
+    <_R2>$([System.IO.Path]::GetFullPath('$(_R1)/..'))</_R2>
+    <_R3>$([System.IO.Path]::GetFullPath('$(_R2)/..'))</_R3>
+    <_R4>$([System.IO.Path]::GetFullPath('$(_R3)/..'))</_R4>
+    <_R5>$([System.IO.Path]::GetFullPath('$(_R4)/..'))</_R5>
+    <_R6>$([System.IO.Path]::GetFullPath('$(_R5)/..'))</_R6>
+    <_R7>$([System.IO.Path]::GetFullPath('$(_R6)/..'))</_R7>
+    <_P0>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</_P0>
+    <_P1>$([System.IO.Path]::GetFullPath('$(_P0)/..'))</_P1>
+    <_P2>$([System.IO.Path]::GetFullPath('$(_P1)/..'))</_P2>
+    <_P3>$([System.IO.Path]::GetFullPath('$(_P2)/..'))</_P3>
+    <_P4>$([System.IO.Path]::GetFullPath('$(_P3)/..'))</_P4>
+    <_P5>$([System.IO.Path]::GetFullPath('$(_P4)/..'))</_P5>
+    <_P6>$([System.IO.Path]::GetFullPath('$(_P5)/..'))</_P6>
+    <_P7>$([System.IO.Path]::GetFullPath('$(_P6)/..'))</_P7>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R0)/host') and Exists('$(_R0)/modules')"><RepoRoot>$(_R0)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R1)/host') and Exists('$(_R1)/modules')"><RepoRoot>$(_R1)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R2)/host') and Exists('$(_R2)/modules')"><RepoRoot>$(_R2)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R3)/host') and Exists('$(_R3)/modules')"><RepoRoot>$(_R3)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R4)/host') and Exists('$(_R4)/modules')"><RepoRoot>$(_R4)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R5)/host') and Exists('$(_R5)/modules')"><RepoRoot>$(_R5)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R6)/host') and Exists('$(_R6)/modules')"><RepoRoot>$(_R6)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_R7)/host') and Exists('$(_R7)/modules')"><RepoRoot>$(_R7)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P0)/host') and Exists('$(_P0)/modules')"><RepoRoot>$(_P0)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P1)/host') and Exists('$(_P1)/modules')"><RepoRoot>$(_P1)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P2)/host') and Exists('$(_P2)/modules')"><RepoRoot>$(_P2)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P3)/host') and Exists('$(_P3)/modules')"><RepoRoot>$(_P3)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P4)/host') and Exists('$(_P4)/modules')"><RepoRoot>$(_P4)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P5)/host') and Exists('$(_P5)/modules')"><RepoRoot>$(_P5)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P6)/host') and Exists('$(_P6)/modules')"><RepoRoot>$(_P6)</RepoRoot></PropertyGroup>
+  <PropertyGroup Condition="'$(RepoRoot)' == '' and Exists('$(_P7)/host') and Exists('$(_P7)/modules')"><RepoRoot>$(_P7)</RepoRoot></PropertyGroup>
+
+  <Target Name="EnsureRepoRoot" BeforeTargets="ResolveProjectReferences">
+    <Error Condition="'$(RepoRoot)' == '' or !Exists('$(RepoRoot)/host/src/VoiceAssistant.Core/VoiceAssistant.Core.csproj')"
+           Text="RepoRoot is not set or is not an Oxifide repo (need host/src/VoiceAssistant.Core). Pass -p:RepoRoot=PATH, set VA_REPO_ROOT, or run dotnet from the repo root (a folder with host/ and modules/)." />
+    <Message Importance="high" Text="HostCheck RepoRoot=$(RepoRoot)" />
+  </Target>
+
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)/host/src/VoiceAssistant.Core/VoiceAssistant.Core.csproj" />
+  </ItemGroup>
+</Project>
