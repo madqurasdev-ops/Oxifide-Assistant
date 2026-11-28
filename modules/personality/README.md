@@ -3,6 +3,15 @@
 Персона и сборка промпта. Памяти здесь нет: она в `modules/memory`, хост сам достаёт из неё данные и передаёт в
 `persona.compose` (ARCHITECTURE §4.1). Правки персоны — `$VA_DATA_DIR/persona.override.json`.
 
+Персона по умолчанию — **Артём** из `defaults/artem.md` (H1 = имя, HTML-комментарии не попадают в промпт; файл ищется
+относительно пакета, не cwd; в wheel вшивается как `va_personality/defaults`). Необязательный `defaults/artem_lore.md`
+(ветка core/personality-artem-lore) подмешивается в system prompt `persona.compose` блоком «Справка о мире персонажа»:
+вводная + наиболее близкие к `user_text` разделы `## …` / пары из `## Примеры`, в пределах `[lore].max_tokens`
+(по умолчанию 600, ≈3 символа/токен; `select = "truncate"` — просто обрезка; `enabled = auto|always|off`, auto — только
+пока имя персоны Артём). Старый `persona.override.json` без версии (эпоха «Миры») мигрирует в v2
+`{"version": 2, "persona": {...}}`: значения, равные старым дефолтам «Миры», отбрасываются; явный
+`persona.set(name="Мира")` сохраняется и уважается.
+
 Контракт: `shared/contracts/personality.json`.
 
 ## Tools
