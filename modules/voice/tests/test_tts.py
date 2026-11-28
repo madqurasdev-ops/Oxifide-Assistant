@@ -435,6 +435,23 @@ def test_worker_killed_during_load_does_not_hang(tmp_path):
     assert "9" in e.value.message or "killed" in e.value.message
 
 
+def test_dead_message_waits_for_exit_status_after_eof():
+    """EOF on the pipe can arrive before the exit status is reapable (poll() is None): must still say 'killed'."""
+    from va_voice.tts import WorkerClient
+
+    class Proc:
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            return -9
+
+    w = WorkerClient.__new__(WorkerClient)
+    w.proc = Proc()
+    w.name = "xtts"
+    assert "killed" in w._dead_message(None)
+
+
 def test_worker_hang_during_load_times_out(tmp_path):
     src = textwrap.dedent("""
         import json, os, sys, time

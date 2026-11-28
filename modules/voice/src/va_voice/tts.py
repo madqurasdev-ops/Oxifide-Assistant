@@ -120,6 +120,13 @@ class WorkerClient:
             raise TtsUnavailable(self.failure_code, self._dead_message(self.proc.poll()) + f" ({e})") from e
 
     def _dead_message(self, code: int | None) -> str:
+        if code is None:
+            # EOF/EPIPE can be seen a moment before the kernel/waitpid reports the exit status: give it a beat
+            # instead of reporting "code None" and losing the SIGKILL/OOM hint.
+            try:
+                code = self.proc.wait(timeout=2)
+            except Exception:  # still running (closed its pipes only) or a fake proc
+                code = self.proc.poll()
         if code in (-9, 9, 137):
             return (f"{self.name} worker was killed (SIGKILL, exit {code}); "
                     "often out of memory — falling back")
