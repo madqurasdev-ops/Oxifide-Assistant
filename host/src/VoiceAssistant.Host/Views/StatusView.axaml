@@ -10,6 +10,20 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="10,10,10,6" Spacing="8">
 
+        <!-- Inline errors, no modals (SPEC-ADDENDUM-errors §1, §3): one line + action on the right. -->
+        <Border Classes="banner" IsVisible="{Binding IsNoMicBanner}">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Микрофон не найден." VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Classes="link" Content="Открыть настройки" Command="{Binding OpenSettingsCommand}"/>
+          </Grid>
+        </Border>
+        <Border Classes="banner" IsVisible="{Binding IsNoKeyBanner}">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding NoKeyBannerText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Classes="link" Content="Открыть настройки" Command="{Binding OpenKeysCommand}"/>
+          </Grid>
+        </Border>
+
         <c:Card Header="МОДУЛИ">
           <StackPanel Spacing="6">
             <ItemsControl ItemsSource="{Binding Modules}">
@@ -21,10 +35,10 @@
                   <StackPanel>
                     <Grid ColumnDefinitions="14,*,Auto,52">
                       <Ellipse Width="6" Height="6" VerticalAlignment="Center" HorizontalAlignment="Left"
-                               Fill="{Binding State, Converter={x:Static conv:ModuleConverters.Dot}}"/>
+                               Fill="{Binding DotBrush}"/>
                       <TextBlock Grid.Column="1" Classes="strong" Text="{Binding DisplayName}"/>
-                      <TextBlock Grid.Column="2" Classes="mono" Text="{Binding StateText}" VerticalAlignment="Center"
-                                 Foreground="{Binding State, Converter={x:Static conv:ModuleConverters.Text}}"/>
+                      <TextBlock Grid.Column="2" Classes="mono" Text="{Binding ShownStateText}" VerticalAlignment="Center"
+                                 Foreground="{Binding StateBrush}"/>
                       <TextBlock Grid.Column="3" Classes="mono" Text="{Binding RamText}" VerticalAlignment="Center"
                                  HorizontalAlignment="Right"/>
                     </Grid>
@@ -98,21 +112,36 @@
       </StackPanel>
     </ScrollViewer>
 
-    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3" Margin="0,2,0,10">
-      <Border Classes="kbd"><TextBlock Text="Ctrl"/></Border>
-      <TextBlock Classes="mono" FontSize="9" Text="+"/>
-      <Border Classes="kbd"><TextBlock Text="Alt"/></Border>
-      <TextBlock Classes="mono" FontSize="9" Text="+"/>
-      <Border Classes="kbd"><TextBlock Text="M"/></Border>
-      <TextBlock Classes="mono" FontSize="9" Text="окно ·" Margin="2,0,4,0" Foreground="{DynamicResource Brush.Text.Dim}"/>
-      <Border Classes="kbd"><TextBlock Text="N"/></Border>
-      <TextBlock Classes="mono" FontSize="9" Text="микрофон ·" Margin="2,0,4,0" Foreground="{DynamicResource Brush.Text.Dim}"/>
-      <Border Classes="kbd"><TextBlock Text="V"/></Border>
-      <TextBlock Classes="mono" FontSize="9" Text="голос" Margin="2,0,0,0" Foreground="{DynamicResource Brush.Text.Dim}"/>
-    </StackPanel>
+    <!-- No global hotkeys in v1: the footer hints were removed. -->
   </Grid>
 
   <UserControl.Styles>
+    <Style Selector="Border.banner">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Raised}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line.Subtle}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="Padding" Value="10,0,6,0"/>
+      <Setter Property="TextElement.FontSize" Value="12"/>
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    </Style>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Default}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Hot}"/>
+    </Style>
+    <Style Selector="Button.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
     <Style Selector="TextBlock.label.assistant">
       <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Default}"/>
     </Style>

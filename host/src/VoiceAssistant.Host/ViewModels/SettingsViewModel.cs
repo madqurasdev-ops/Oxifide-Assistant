@@ -11,6 +11,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 {
     private readonly SettingsStore? _store;
     private readonly IMemoryActions _memory;
+    private readonly IKeyStore? _keyStore;
+    private List<ProviderKeyStatus> _keys = [];
     private HostSettings _current;
     private bool _loading;
 
@@ -23,7 +25,14 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _brainOllama;
     [ObservableProperty] private bool _brainLocalSkills = true;
     [ObservableProperty] private string? _ollamaStatusText;
+    /// <summary>Muted note next to XTTS-v2, e.g. «недоступен: нет CUDA» (SPEC-ADDENDUM-errors §2). Not an error: synthesis goes through Piper.</summary>
     [ObservableProperty] private string? _ttsFallbackText;
+    /// <summary>Voice status line, e.g. «Piper (XTTS недоступен: нет CUDA)»; null while there is no fallback.</summary>
+    [ObservableProperty] private string? _voiceStatusLine;
+    [ObservableProperty] private string? _ttsFallbackTip;
+    /// <summary>No usable Brain provider: banner «Нет ключа облачного провайдера.» + «нет ключа» on the module row.</summary>
+    [ObservableProperty] private bool _noProvider;
+    [ObservableProperty] private string _noProviderText = "Нет ключа облачного провайдера.";
     [ObservableProperty] private bool _musicEnabled;
     [ObservableProperty] private double _musicVolume = 70;
     [ObservableProperty] private string _musicSource = "";
@@ -35,15 +44,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     public event Action<string>? Changed;
     /// <summary>System line for the chat feed (e.g. after «Забыть последнее»).</summary>
     public event Action<string>? SystemMessage;
+    /// <summary>A provider key was saved or removed: the host restarts Brain so it picks the key up.</summary>
+    public event Action? KeysChanged;
 
     public SettingsViewModel(SettingsStore? store, HostSettings initial, IMemoryActions memory,
-        IReadOnlyList<ProviderKeyStatus>? keys = null)
+        IReadOnlyList<ProviderKeyStatus>? keys = null, IKeyStore? keyStore = null)
     {
         _store = store;
+        _keyStore = keyStore;
         _memory = memory;
         _current = initial.Normalized();
         foreach (var id in HostSettings.BrainProviders)
-            Providers.Add(new ProviderOptionViewModel(id, SelectProvider));
+            Providers.Add(new ProviderOptionViewModel(id, SelectProvider, SaveKey, RemoveKey));
         _loading = true;
         SttModel = _current.SttModel;
         TtsEngine = _current.TtsEngine;
@@ -88,7 +100,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         Update(nameof(WakeThreshold), s => s.WakeThreshold = value);
     }
 
-    partial void OnBrainOllamaChanged(bool value) => Update(nameof(BrainOllama), s => s.BrainOllama = value);
+    partial void OnBrainOllamaChanged(bool value)
+    {
+        Update(nameof(BrainOllama), s => s.BrainOllama = value);
+        EvaluateProviders();
+    }
 
     partial void OnBrainLocalSkillsChanged(bool value) => Update(nameof(BrainLocalSkills), s => s.BrainLocalSkills = value);
 
@@ -127,6 +143,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public void UpdateKeys(IReadOnlyList<ProviderKeyStatus> keys)
     {
+        _keys = keys.ToList();
         foreach (var p in Providers)
             p.HasKey = keys.Any(k => k.Provider == p.Id && k.HasKey);
         var local = keys.Where(k => k.IsLocal).ToList();
@@ -138,6 +155,69 @@ public sealed partial class SettingsViewModel : ObservableObject
         BrainProvider = effective;
         _loading = wasLoading;
         foreach (var p in Providers) p.IsSelected = p.Id == BrainProvider;
+        EvaluateProviders();
+    }
+
+    /// <summary>
+    /// «Нет ключа» only when nothing can answer: no cloud key and no reachable Ollama. With Ollama switched on but not
+    /// yet reported by Brain (asleep) we stay quiet; once Brain reports it as down the banner reads «Ollama не отвечает.»
+    /// </summary>
+    private void EvaluateProviders()
+    {
+        var anyKey = _keys.Any(k => k.HasKey);
+        var localReported = _keys.Any(k => k.IsLocal);
+        NoProviderText = BrainOllama && localReported ? "Ollama не отвечает." : "Нет ключа облачного провайдера.";
+        NoProvider = !anyKey && (!BrainOllama || localReported);
+    }
+
+    private void SaveKey(string id, string value)
+    {
+        value = value.Trim();
+        if (value.Length == 0) return;
+        var title = Providers.First(p => p.Id == id).Title;
+        if (_keyStore is null)
+        {
+            // TODO(стыковщик): no key store wired (tests / headless). The host wires EnvFileKeyStore → repo-root .env.
+            SystemMessage?.Invoke("Ключи: хранилище не подключено.");
+            return;
+        }
+        try { _keyStore.Set(id, value); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SystemMessage?.Invoke($"Ключ {title} не сохранён: {ex.Message}");
+            return;
+        }
+        AfterKeyChange(id, true);
+        SystemMessage?.Invoke($"Ключ {title} сохранён. Мозги перезапустятся с ним.");
+    }
+
+    private void RemoveKey(string id)
+    {
+        var title = Providers.First(p => p.Id == id).Title;
+        try { _keyStore?.Set(id, null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SystemMessage?.Invoke($"Ключ {title} не удалён: {ex.Message}");
+            return;
+        }
+        AfterKeyChange(id, false);
+        SystemMessage?.Invoke($"Ключ {title} удалён.");
+    }
+
+    private void AfterKeyChange(string id, bool has)
+    {
+        var next = _keys.Where(k => k.Provider != id).ToList();
+        next.Add(new ProviderKeyStatus(id, has));
+        UpdateKeys(next);
+        KeysChanged?.Invoke();
+    }
+
+    /// <summary>models.status → tts.fallback (null clears the notes).</summary>
+    public void SetTtsFallback(TtsFallbackInfo? fb)
+    {
+        TtsFallbackText = fb is null ? null : "недоступен: " + fb.Reason;
+        VoiceStatusLine = fb is null ? null : $"Piper (XTTS недоступен: {fb.Reason})";
+        TtsFallbackTip = fb?.Message;
     }
 
     partial void OnBrainProviderChanged(string value)
@@ -213,10 +293,16 @@ public sealed partial class ProviderOptionViewModel : ObservableObject
 {
     private readonly Action<string> _select;
 
-    public ProviderOptionViewModel(string id, Action<string> select)
+    private readonly Action<string, string> _saveKey;
+    private readonly Action<string> _removeKey;
+
+    public ProviderOptionViewModel(string id, Action<string> select, Action<string, string>? saveKey = null,
+        Action<string>? removeKey = null)
     {
         Id = id;
         _select = select;
+        _saveKey = saveKey ?? ((_, _) => { });
+        _removeKey = removeKey ?? (_ => { });
         Title = id switch { "nvidia" => "NVIDIA", "gemini" => "Gemini", "openrouter" => "OpenRouter", _ => id };
     }
 
@@ -226,9 +312,28 @@ public sealed partial class ProviderOptionViewModel : ObservableObject
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty] private bool _hasKey;
 
-    public string KeyText => HasKey ? "ключ есть" : "ключ не задан";
+    /// <summary>Text typed into the masked field. Cleared right after saving; the saved key is never read back into the UI.</summary>
+    [ObservableProperty] private string _keyInput = "";
 
-    partial void OnHasKeyChanged(bool value) => OnPropertyChanged(nameof(KeyText));
+    public string KeyText => HasKey ? "ключ есть" : "ключ не задан";
+    public string KeyWatermark => HasKey ? "••••••••••••  ключ сохранён" : "вставь ключ";
+
+    partial void OnHasKeyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(KeyText));
+        OnPropertyChanged(nameof(KeyWatermark));
+    }
+
+    [RelayCommand]
+    private void SaveKey()
+    {
+        var v = KeyInput;
+        KeyInput = "";
+        _saveKey(Id, v);
+    }
+
+    [RelayCommand]
+    private void RemoveKey() => _removeKey(Id);
 
     [RelayCommand]
     private void Select() => _select(Id);

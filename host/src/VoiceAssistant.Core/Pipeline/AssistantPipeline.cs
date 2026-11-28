@@ -38,6 +38,16 @@ public sealed class AssistantPipeline
     public event Action<AssistantState>? StateChanged;
     public event Action<ChatLine>? LineAdded;
     public event Action<string>? ErrorOccurred;
+    /// <summary>
+    /// The wake loop cannot open the microphone (no input device): not an error and not a mute. Raised with true on the
+    /// first such failure and with false once listening works again (the loop retries every few seconds).
+    /// TODO(стыковщик): voice has no dedicated event yet (notifications/voice/error is "planned"); until then the
+    /// failure is recognised by text, see <see cref="LooksLikeNoMicrophone"/>.
+    /// </summary>
+    public event Action<bool>? MicUnavailableChanged;
+    public bool MicUnavailable { get; private set; }
+    /// <summary>Every voice notification (data.event, payload clone), for UI-side status that is not part of the turn logic (e.g. voice/tts_fallback).</summary>
+    public event Action<string, System.Text.Json.JsonElement>? VoiceEvent;
     /// <summary>A local timer fired (UI: tray notification / popup). The line is also added and spoken.</summary>
     public event Action<LocalTimer>? TimerFired;
 
@@ -95,8 +105,15 @@ public sealed class AssistantPipeline
     private void OnModuleNotification(string module, McpNotification n)
     {
         if (module != ModuleNames.Voice || !n.TryGetModuleEvent(out var ev, out var payload)) return;
+        VoiceEvent?.Invoke(ev, payload.ValueKind == System.Text.Json.JsonValueKind.Undefined ? payload : payload.Clone());
         switch (ev)
         {
+            // Not in the contract yet (notifications/voice/error is "planned"): accepted if voice starts sending it.
+            case "voice/error" when payload.ValueKind == System.Text.Json.JsonValueKind.Object
+                                    && payload.TryGetProperty("code", out var code)
+                                    && LooksLikeNoMicrophone(code.GetString()):
+                SetMicUnavailable(true);
+                break;
             case VoiceEvents.Wake:
                 SetState(AssistantState.Listening);
                 break;
@@ -316,7 +333,8 @@ public sealed class AssistantPipeline
             {
                 var ok = await ListenAndHandleAsync(true, ct);
                 failures = ok ? 0 : failures + 1;
-                if (failures > 0) await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 2 * failures)), ct);
+                if (failures > 0)
+                    await Task.Delay(TimeSpan.FromSeconds(MicUnavailable ? 3 : Math.Min(30, 2 * failures)), ct); // auto-pickup of a plugged-in mic
             }
         }
         catch (OperationCanceledException) { }
@@ -330,6 +348,15 @@ public sealed class AssistantPipeline
 
     private async Task<bool> ListenAndHandleAsync(bool waitForWake, CancellationToken ct)
     {
+        // listen.start blocks until the wake word, so "the mic works again" cannot wait for its result:
+        // if the call is still running 1.5 s after a retry, the input stream opened.
+        CancellationTokenSource? probe = null;
+        if (MicUnavailable)
+        {
+            probe = new CancellationTokenSource();
+            _ = Task.Delay(TimeSpan.FromMilliseconds(1500), probe.Token)
+                .ContinueWith(t => { if (!t.IsCanceled) SetMicUnavailable(false); }, TaskScheduler.Default);
+        }
         try
         {
             if (!waitForWake) SetState(AssistantState.Listening);
@@ -340,6 +367,8 @@ public sealed class AssistantPipeline
                 timeout_ms = (int?)null,
                 max_utterance_ms = (int)Options.MaxUtterance.TotalMilliseconds,
             }, timeout: null, ct);
+            SetMicUnavailable(false);
+            _hiddenListenFailures = 0;
             if (r.Status == "ok" && !string.IsNullOrWhiteSpace(r.Text))
                 await HandleUserTextAsync(r.Text!, speak: true, ct);
             else
@@ -350,11 +379,56 @@ public sealed class AssistantPipeline
         {
             throw;
         }
+        catch (Exception ex) when (LooksLikeNoMicrophone(ex.Message) || IsRepeatedHiddenListenFailure(ex.Message))
+        {
+            SetMicUnavailable(true);
+            SetState(AssistantState.Idle); // no error line, no Error state: the window shows the dedicated state
+            return false;
+        }
         catch (Exception ex)
         {
             Fail(ex);
             return false;
         }
+        finally
+        {
+            probe?.Cancel();
+        }
+    }
+
+    private int _hiddenListenFailures;
+
+    /// <summary>
+    /// va_voice exposes only some exception types to the client (<c>expose_errors</c>); sounddevice.PortAudioError is not
+    /// among them, so "no input device" can arrive as the bare "Error executing tool listen.start". One such failure is
+    /// shown as an ordinary error; the second in a row is treated as a missing device (the loop retries every few seconds,
+    /// so a wrong guess corrects itself). TODO(стыковщик): add PortAudioError to EXPECTED in va_voice.server (or emit
+    /// voice/error {code: no_microphone}) and this heuristic can go.
+    /// </summary>
+    private bool IsRepeatedHiddenListenFailure(string? message)
+    {
+        if (message is null || !message.TrimEnd().EndsWith("listen.start", StringComparison.Ordinal)) return false;
+        return ++_hiddenListenFailures >= 2;
+    }
+
+    private void SetMicUnavailable(bool value)
+    {
+        if (MicUnavailable == value) return;
+        MicUnavailable = value;
+        MicUnavailableChanged?.Invoke(value);
+    }
+
+    /// <summary>PortAudio / sounddevice "no input device" texts, plus the proposed contract codes no_microphone / device_unavail.</summary>
+    public static bool LooksLikeNoMicrophone(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return false;
+        var m = message.ToLowerInvariant();
+        string[] marks =
+        [
+            "no_microphone", "device_unavail", "no microphone", "no default input", "no input device",
+            "error querying device", "invalid input device", "invalid number of channels", "portaudio",
+        ];
+        return marks.Any(m.Contains);
     }
 
     public Task StopSpeakingAsync() =>

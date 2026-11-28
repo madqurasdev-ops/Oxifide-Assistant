@@ -21,7 +21,10 @@ public partial class MainWindow : Window
     {
         base.OnDataContextChanged(e);
         if (DataContext is MainViewModel vm)
+        {
             vm.ScrollToMemoryRequested += () => SettingsTab.ScrollToMemory();
+            vm.ScrollToKeysRequested += () => SettingsTab.ScrollToKeys();
+        }
     }
 
     /// <summary>Bottom-right of the working area (UI-SPEC §5).</summary>

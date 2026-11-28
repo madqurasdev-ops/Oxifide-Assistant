@@ -98,6 +98,73 @@ public sealed class ChainTests : IAsyncLifetime
             states.Distinct().ToArray());
     }
 
+    [Theory]
+    [InlineData("exposed")] // the host sees "PortAudioError: …"
+    [InlineData("hidden")]  // the SDK hides it: bare "Error executing tool listen.start", recognised on the 2nd failure
+    public async Task Missing_input_device_sets_mic_flag_and_clears_after_pickup(string mode)
+    {
+        var micFile = Path.Combine(_dir, "mic.txt");
+        await File.WriteAllTextAsync(micFile, mode);
+        var mm = new ModuleManager(new ModuleRegistry
+        {
+            IdleCheckIntervalSeconds = 1,
+            Modules =
+            [
+                new ModuleDefinition
+                {
+                    Name = ModuleNames.Voice, Command = Py("brain"),
+                    Args = [Path.Combine(AppContext.BaseDirectory, "fixtures", "fake_voice.py")],
+                    WorkingDirectory = _dir,
+                    Env = new() { ["FAKE_VOICE_LOG"] = SpeakLog, ["FAKE_MIC_FILE"] = micFile },
+                },
+            ],
+        });
+        try
+        {
+            var (p, _, errors, states) = Make(mm);
+            var flags = new List<bool>();
+            p.MicUnavailableChanged += flags.Add;
+            using var cts = new CancellationTokenSource();
+            var loop = p.RunWakeLoopAsync(cts.Token);
+
+            await Until(() => p.MicUnavailable, seconds: 20);   // listen.start failed with the device error
+            if (mode == "exposed")
+            {
+                Assert.Empty(errors);                                // not an error line…
+                Assert.DoesNotContain(AssistantState.Error, states); // …and not the Error state
+            }
+            Assert.Equal(AssistantState.Idle, p.State);
+
+            await File.WriteAllTextAsync(micFile, "ok");        // the mic is plugged in: the 3 s retry opens it
+            await Until(() => !p.MicUnavailable, seconds: 15);
+            Assert.Equal([true, false], flags);
+
+            cts.Cancel();
+            await loop;
+        }
+        finally { await mm.DisposeAsync(); }
+    }
+
+    private static async Task Until(Func<bool> cond, int seconds = 10)
+    {
+        var end = DateTime.UtcNow.AddSeconds(seconds);
+        while (!cond())
+        {
+            if (DateTime.UtcNow > end) throw new TimeoutException("condition not reached");
+            await Task.Delay(50);
+        }
+    }
+
+    [Theory]
+    [InlineData("sounddevice.PortAudioError: Error querying device -1", true)]
+    [InlineData("No Default Input Device Available", true)]
+    [InlineData("no_microphone", true)]
+    [InlineData("device_unavail", true)]
+    [InlineData("Module 'brain' timed out", false)]
+    [InlineData("", false)]
+    public void Device_errors_are_recognised(string message, bool expected) =>
+        Assert.Equal(expected, AssistantPipeline.LooksLikeNoMicrophone(message));
+
     [Fact]
     public async Task Free_question_without_keys_is_honest_reply_in_field_and_is_spoken()
     {

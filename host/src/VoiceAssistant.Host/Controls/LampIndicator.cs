@@ -55,12 +55,15 @@ public sealed class LampIndicator : Control
         _ => Color.Parse("#8A7A55"),
     };
 
+    /// <summary>
+    /// Pulse = opacity of the whole lamp only (no scale, no glow redraw): the lamp is not re-rendered per frame, the
+    /// compositor just blends it. Idle, Muted, Error and Loading are static: nothing animates while nothing happens.
+    /// </summary>
     private static (double From, double To, int PeriodMs)? PulseOf(LampState s) => s switch
     {
-        LampState.Idle => (0.85, 1.05, 3600),
-        LampState.Listen => (1.0, 1.2, 1200),
-        LampState.Think => (0.9, 1.1, 2200),
-        LampState.Speak => (0.9, 1.25, 700),
+        LampState.Listen => (1.0, 0.6, 1400),
+        LampState.Think => (1.0, 0.65, 2200),
+        LampState.Speak => (1.0, 0.6, 900),
         _ => null,
     };
 
@@ -100,7 +103,7 @@ public sealed class LampIndicator : Control
         if (pulse is null)
         {
             StopPulse();
-            Glow = 1.0;
+            Opacity = 1.0;
             return;
         }
         if (_pulse != null && _pulsing == State) return;
@@ -116,8 +119,8 @@ public sealed class LampIndicator : Control
             Easing = new SineEaseInOut(),
             Children =
             {
-                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(GlowProperty, from) } },
-                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(GlowProperty, to) } },
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, from) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, to) } },
             },
         };
         _ = animation.RunAsync(this, _pulse.Token);

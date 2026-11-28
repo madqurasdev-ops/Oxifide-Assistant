@@ -6,6 +6,25 @@ namespace VoiceAssistant.Host.Converters;
 
 public static class ModuleConverters
 {
+    public static IBrush DotBrush(ModuleState s) => s switch
+    {
+        ModuleState.Running => Listen,
+        ModuleState.Starting => Accent,
+        ModuleState.Crashed => Error,
+        ModuleState.Stopping => Muted,
+        _ => Dim,
+    };
+
+    public static IBrush TextBrush(ModuleState s) => s switch
+    {
+        ModuleState.Running => Listen,
+        ModuleState.Crashed => Error,
+        _ => Muted,
+    };
+
+    public static IBrush DimBrush => Dim;
+    public static IBrush ErrorBrush => Error;
+
     private static readonly IBrush Dim = new SolidColorBrush(Color.Parse("#6B5E49"));
     private static readonly IBrush Listen = new SolidColorBrush(Color.Parse("#7A9E62"));
     private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#C4923A"));

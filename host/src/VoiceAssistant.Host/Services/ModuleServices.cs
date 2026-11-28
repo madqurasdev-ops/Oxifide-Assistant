@@ -29,8 +29,30 @@ public interface IBrainStatus
 /// <summary>Voice engine status line (e.g. why XTTS fell back to Piper).</summary>
 public interface IVoiceStatus
 {
-    /// <summary>Human-readable TTS fallback reason, or null (no fallback / Voice asleep).</summary>
-    Task<string?> GetTtsFallbackAsync(CancellationToken ct = default);
+    /// <summary>TTS fallback (models.status → tts.fallback), or null (no fallback / Voice asleep).</summary>
+    Task<TtsFallbackInfo?> GetTtsFallbackAsync(CancellationToken ct = default);
+}
+
+/// <summary><c>tts.fallback</c>: <paramref name="Reason"/> is the short Russian cause for the status line, <paramref name="Message"/> the full text for the tooltip.</summary>
+public sealed record TtsFallbackInfo(string Code, string Reason, string? Message);
+
+/// <summary>Where the user's provider API keys live. Never reads a key back: the UI only shows "ключ есть".</summary>
+public interface IKeyStore
+{
+    /// <summary>Saves the key (null/empty removes it). Takes effect for the next Brain start.</summary>
+    void Set(string provider, string? value);
+}
+
+/// <summary>Keys go to the repo-root <c>.env</c> (gitignored; the same file the host loads at start) and into the env dictionary passed to module processes.</summary>
+public sealed class EnvFileKeyStore(string envPath, IDictionary<string, string> moduleEnv) : IKeyStore
+{
+    public void Set(string provider, string? value)
+    {
+        var name = EnvKeys.ProviderKeys[provider];
+        VoiceAssistant.Core.Pipeline.DotEnv.Upsert(envPath, name, value);
+        if (string.IsNullOrEmpty(value)) moduleEnv.Remove(name);
+        else moduleEnv[name] = value;
+    }
 }
 
 /// <summary>Memory module (contract memory.json): <c>stats</c> → {memories, …}.</summary>
@@ -120,26 +142,59 @@ public sealed class BrainStatusService(ModuleManager modules, IDictionary<string
     }
 }
 
-/// <summary>voice <c>models.status</c> → <c>tts.fallback</c> (string reason or {reason}); only asked when Voice is running.</summary>
+/// <summary>voice <c>models.status</c> → <c>tts.fallback</c>; only asked when Voice is running.</summary>
 public sealed class VoiceStatusService(ModuleManager modules) : IVoiceStatus
 {
-    public async Task<string?> GetTtsFallbackAsync(CancellationToken ct = default)
+    public async Task<TtsFallbackInfo?> GetTtsFallbackAsync(CancellationToken ct = default)
     {
         if (!modules.IsRunning(ModuleNames.Voice)) return null;
         var r = await modules.CallAsync<JsonElement>(ModuleNames.Voice, VoiceTools.ModelsStatus, new { }, TimeSpan.FromSeconds(10), ct);
         return ParseFallback(r);
     }
 
-    public static string? ParseFallback(JsonElement r)
+    /// <summary>SPEC-ADDENDUM-errors §2: short Russian reason by <c>fallback.code</c>.</summary>
+    public static readonly IReadOnlyDictionary<string, string> ShortReasons = new Dictionary<string, string>
+    {
+        ["no_cuda"] = "нет CUDA",
+        ["no_reference"] = "нет референса",
+        ["coqui_tts_missing"] = "нет пакета coqui-tts",
+        ["xtts_model_missing"] = "нет файлов модели XTTS",
+        ["xtts_load_failed"] = "не удалось загрузить XTTS",
+        ["xtts_failed"] = "сбой синтеза XTTS",
+    };
+
+    /// <summary>Contract shape {code, message, ts} (or null); older shapes — a plain string or {reason} — are still accepted.</summary>
+    public static TtsFallbackInfo? ParseFallback(JsonElement r)
     {
         if (!r.TryGetProperty("tts", out var tts) || !tts.TryGetProperty("fallback", out var fb)) return null;
-        return fb.ValueKind switch
+        switch (fb.ValueKind)
         {
-            JsonValueKind.String when !string.IsNullOrWhiteSpace(fb.GetString()) => fb.GetString(),
-            JsonValueKind.Object when fb.TryGetProperty("reason", out var reason) => reason.GetString(),
-            _ => null,
-        };
+            case JsonValueKind.String when !string.IsNullOrWhiteSpace(fb.GetString()):
+                return new TtsFallbackInfo("", fb.GetString()!, null);
+            case JsonValueKind.Object:
+                var code = Str(fb, "code") ?? Str(fb, "reason") ?? "";
+                var message = Str(fb, "message");
+                if (code.Length == 0 && message is null) return null;
+                var reason = ShortReasons.TryGetValue(code, out var known) ? known : message ?? code;
+                return new TtsFallbackInfo(code, reason, message);
+            default:
+                return null;
+        }
     }
+
+    /// <summary>notifications/voice/tts_fallback payload {from, to, reason, message} (reason = fallback.code).</summary>
+    public static TtsFallbackInfo? ParseFallbackEvent(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object) return null;
+        var code = Str(p, "reason");
+        if (code is null) return null;
+        var message = Str(p, "message");
+        return new TtsFallbackInfo(code, ShortReasons.TryGetValue(code, out var known) ? known : message ?? code, message);
+    }
+
+    private static string? Str(JsonElement o, string name) =>
+        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
+            ? v.GetString() : null;
 }
 
 public static class ModuleManagerExtensions

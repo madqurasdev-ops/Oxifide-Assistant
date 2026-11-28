@@ -179,7 +179,7 @@ public class SettingsTests
     {
         using var a = JsonDocument.Parse("""{"tts":{"engine":"piper","fallback":"нет референса VA_VOICE_REF"}}""");
         using var b = JsonDocument.Parse("""{"tts":{"engine":"xtts","fallback":null}}""");
-        Assert.Equal("нет референса VA_VOICE_REF", VoiceStatusService.ParseFallback(a.RootElement));
+        Assert.Equal("нет референса VA_VOICE_REF", VoiceStatusService.ParseFallback(a.RootElement)!.Reason);
         Assert.Null(VoiceStatusService.ParseFallback(b.RootElement));
     }
 

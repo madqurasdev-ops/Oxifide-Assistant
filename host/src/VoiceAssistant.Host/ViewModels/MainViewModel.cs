@@ -6,7 +6,9 @@ using CommunityToolkit.Mvvm.Input;
 using VoiceAssistant.Core.Contracts;
 using VoiceAssistant.Core.Modules;
 using VoiceAssistant.Core.Pipeline;
+using Avalonia.Media;
 using VoiceAssistant.Host.Controls;
+using VoiceAssistant.Host.Converters;
 using VoiceAssistant.Host.Services;
 
 namespace VoiceAssistant.Host.ViewModels;
@@ -60,11 +62,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _toastText = "Скажи «Артём»";
     [ObservableProperty] private string? _toastTitleOverride;
     [ObservableProperty] private int _activeTimers;
+    /// <summary>No input device (SPEC-ADDENDUM-errors §3). Distinct from mute: the user did not switch the mic off.</summary>
+    [ObservableProperty] private bool _micUnavailable;
 
     /// <summary>Pill / toast asked to bring up the Mainframe.</summary>
     public event Action? ShowWindowRequested;
     /// <summary>«Открыть» on the memory card: Settings tab scrolled to the memory block.</summary>
     public event Action? ScrollToMemoryRequested;
+    /// <summary>Banner «Открыть настройки»: Settings tab scrolled to the provider key fields.</summary>
+    public event Action? ScrollToKeysRequested;
 
     public MainViewModel(ModuleManager modules, AssistantPipeline pipeline, SettingsViewModel settings,
         IBrainStatus brain, ModuleSettingsApplier? applier = null, IVoiceStatus? voice = null, bool runWakeLoop = true)
@@ -89,7 +95,31 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         pipeline.TimerFired += t => Dispatcher.UIThread.Post(() => OnTimerFired(t));
         modules.StatusChanged += s => Dispatcher.UIThread.Post(() => OnModuleStatus(s));
         modules.Log += (m, line) => Debug.WriteLine($"[{m}] {line}");
+        // notifications/voice/tts_fallback (contract int/contracts-voice-tts 06e6541): {from,to,reason,message}, reason =
+        // models.status.tts.fallback.code. Show it at once, then confirm from models.status (the source of truth).
+        pipeline.VoiceEvent += (ev, payload) =>
+        {
+            if (ev != "voice/tts_fallback") return;
+            var info = VoiceStatusService.ParseFallbackEvent(payload);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (info is not null) Settings.SetTtsFallback(info);
+                _ = RefreshVoiceStatusAsync();
+            });
+        };
+        pipeline.MicUnavailableChanged += v => Dispatcher.UIThread.Post(() => MicUnavailable = v);
         settings.Changed += OnSettingChanged;
+        settings.KeysChanged += () => _ = RestartBrainForKeysAsync();
+        settings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SettingsViewModel.NoProvider) or nameof(SettingsViewModel.NoProviderText))
+            {
+                ApplyModuleNotes();
+                RaiseStateTexts();
+                OnPropertyChanged(nameof(TrayToolTip));
+            }
+            else if (e.PropertyName == nameof(SettingsViewModel.VoiceStatusLine)) OnPropertyChanged(nameof(TrayToolTip));
+        };
         settings.SystemMessage += m => AddLine(new ChatLine("system", m, DateTimeOffset.Now));
 
         _refresh = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Refresh());
@@ -109,6 +139,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // Always-on wake word: the mic is on at launch whenever PipelineOptions.WakeWordEnabled (default true).
         MicEnabled = pipeline.Options.WakeWordEnabled;
         _ = RefreshKeysAsync();
+        ApplyModuleNotes();
     }
 
     // ---- derived text -------------------------------------------------------------------------
@@ -138,7 +169,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AssistantState.Thinking => "Думает",
             AssistantState.Speaking => "Говорит",
             AssistantState.Error => "Ошибка · " + ShortReason(LastError),
-            _ => MicEnabled ? "Скажи «Артём» · микрофон работает" : "Микрофон выключен · «Артём» не слышит",
+            _ when !MicEnabled => "Микрофон выключен · «Артём» не слышит",
+            _ when MicUnavailable => "Нет микрофона · «Артём» не слышит",
+            _ => "Скажи «Артём» · микрофон работает",
         };
 
     /// <summary>Short state word for pill/toast.</summary>
@@ -150,15 +183,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AssistantState.Thinking => "Думает",
             AssistantState.Speaking => "Говорит",
             AssistantState.Error => "Ошибка",
-            _ => MicEnabled ? "Скажи «Артём»" : "Не слышит",
+            _ when !MicEnabled => "Не слышит",
+            _ when MicUnavailable => "Нет микрофона",
+            _ => "Скажи «Артём»",
         };
 
-    public string MicText => MicEnabled ? "Микрофон работает" : "Микрофон выключен";
-    public string MicToolTip => MicEnabled ? "Микрофон работает, скажи „Артём“" : "Микрофон выключен";
+    public string MicText => !MicEnabled ? "Микрофон выключен" : MicUnavailable ? "Нет микрофона" : "Микрофон работает";
+    public string MicToolTip => !MicEnabled ? "Микрофон выключен"
+        : MicUnavailable ? "Микрофон не найден" : "Микрофон работает, скажи „Артём“";
+    /// <summary>Error dot on the mic icon and the lamp (mic on, but there is no device).</summary>
+    public bool ShowMicErrorDot => MicEnabled && MicUnavailable;
+    public bool IsNoMicBanner => MicEnabled && MicUnavailable;
+    public bool IsNoKeyBanner => Settings.NoProvider;
+    public string NoKeyBannerText => Settings.NoProviderText;
     public string TrayToggleText => IsWindowVisible ? "Скрыть окно" : "Показать окно";
     public string TrayMicText => MicEnabled ? "Микрофон: включён" : "Микрофон: выключен";
-    public string TrayToolTip => (MicEnabled ? "Артём" : "Артём · микрофон выключен")
-                                 + (ActiveTimers > 0 ? $" · таймеров: {ActiveTimers}" : "");
+    public string TrayToolTip =>
+        (!MicEnabled ? "Артём · микрофон выключен"
+            : MicUnavailable ? "Артём · нет микрофона"
+            : Settings.NoProvider ? "Артём · нет ключа Мозгов"
+            : "Артём")
+        + (Settings.VoiceStatusLine is not null ? " · голос: Piper" : "")
+        + (ActiveTimers > 0 ? $" · таймеров: {ActiveTimers}" : "");
     public string ToastTitle => ToastTitleOverride ?? ShortStateText;
 
     partial void OnActiveTimersChanged(int value) => OnPropertyChanged(nameof(TrayToolTip));
@@ -177,6 +223,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsSpeaking));
         UpdateToast(oldValue, newValue);
         if (oldValue != AssistantState.Idle && newValue == AssistantState.Idle) _ = Settings.RefreshMemoryAsync();
+        if (oldValue == AssistantState.Speaking) _ = RefreshVoiceStatusAsync(); // a fallback shows up after the first speak
     }
 
     partial void OnLastErrorChanged(string? value) => RaiseStateTexts();
@@ -205,8 +252,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else _clock.Stop(); // nothing on screen shows the clock
     }
 
+    partial void OnMicUnavailableChanged(bool value)
+    {
+        RaiseStateTexts();
+        foreach (var n in new[] { nameof(MicText), nameof(MicToolTip), nameof(ShowMicErrorDot), nameof(IsNoMicBanner), nameof(TrayToolTip) })
+            OnPropertyChanged(n);
+        ApplyModuleNotes();
+    }
+
     partial void OnMicEnabledChanged(bool value)
     {
+        if (!value) MicUnavailable = false; // muted by the user: the loop stops, the flag is re-detected on the next start
+        OnPropertyChanged(nameof(ShowMicErrorDot));
+        OnPropertyChanged(nameof(IsNoMicBanner));
         RaiseStateTexts();
         OnPropertyChanged(nameof(MicText));
         OnPropertyChanged(nameof(MicToolTip));
@@ -224,6 +282,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShortStateText));
         OnPropertyChanged(nameof(ToastTitle));
         OnPropertyChanged(nameof(LampState));
+        OnPropertyChanged(nameof(IsNoKeyBanner));
+        OnPropertyChanged(nameof(NoKeyBannerText));
+    }
+
+    /// <summary>Inline module-row notes: Brain «нет ключа» (dim, not an alarm), Voice «нет микрофона» (error colour).</summary>
+    private void ApplyModuleNotes()
+    {
+        FindModule(ModuleNames.Brain)?.SetNote(
+            !Settings.NoProvider ? null : Settings.NoProviderText.StartsWith("Ollama") ? "локальная модель не отвечает" : "нет ключа",
+            isError: false);
+        FindModule(ModuleNames.Voice)?.SetNote(MicEnabled && MicUnavailable ? "нет микрофона" : null, isError: true);
     }
 
     // ---- wake loop ----------------------------------------------------------------------------
@@ -259,6 +328,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void OnModuleStatus(ModuleStatus s)
     {
         FindModule(s.Name)?.Update(s);
+        ApplyModuleNotes();
         if (s.Name != ModuleNames.Brain) return;
         switch (s.State)
         {
@@ -299,6 +369,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ActiveTimers = _pipeline.Timers.Active.Count;
         var statuses = _modules.GetStatuses();
         foreach (var s in statuses) FindModule(s.Name)?.Update(s);
+        ApplyModuleNotes();
         using var self = Process.GetCurrentProcess();
         var hostMb = self.WorkingSet64 / 1048576;
         var totalMb = (self.WorkingSet64 + statuses.Sum(s => s.WorkingSetBytes ?? 0)) / 1048576;
@@ -324,8 +395,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_voice is null) return;
         try
         {
-            var reason = await _voice.GetTtsFallbackAsync();
-            Settings.TtsFallbackText = reason is null ? null : $"Сейчас работает запасной движок: {reason}";
+            Settings.SetTtsFallback(await _voice.GetTtsFallbackAsync());
         }
         catch (Exception ex) { Debug.WriteLine($"voice status: {ex.Message}"); }
     }
@@ -459,6 +529,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowWindowRequested?.Invoke();
     }
 
+    /// <summary>Banner action: Settings tab, scrolled to the provider key fields.</summary>
+    [RelayCommand]
+    private void OpenKeys()
+    {
+        ActiveTab = MainTab.Settings;
+        ScrollToKeysRequested?.Invoke();
+    }
+
+    /// <summary>Banner action of «Микрофон не найден.»: Settings tab (voice block).</summary>
+    [RelayCommand]
+    private void OpenSettings() => ActiveTab = MainTab.Settings;
+
+    private async Task RestartBrainForKeysAsync()
+    {
+        try
+        {
+            // Modules read their env at start: a running Brain is stopped and comes back (lazily) with the new key.
+            if (_modules.IsRunning(ModuleNames.Brain)) await _modules.StopAsync(ModuleNames.Brain, "keys");
+        }
+        catch (Exception ex) { Debug.WriteLine($"brain restart: {ex.Message}"); }
+        await RefreshKeysAsync();
+    }
+
     [RelayCommand]
     private void OpenMemory()
     {
@@ -511,6 +604,31 @@ public sealed partial class ModuleStatusViewModel : ObservableObject
     [ObservableProperty] private string _details = "";
     [ObservableProperty] private string? _error;
 
+    /// <summary>Inline note replacing the status word («нет ключа», «нет микрофона»); null = normal status.</summary>
+    [ObservableProperty] private string? _noteText;
+    [ObservableProperty] private bool _noteIsError;
+
+    public string ShownStateText => NoteText ?? StateText;
+    public IBrush DotBrush => NoteText is not null ? (NoteIsError ? ModuleConverters.ErrorBrush : ModuleConverters.DimBrush)
+        : ModuleConverters.DotBrush(State);
+    public IBrush StateBrush => NoteText is not null ? (NoteIsError ? ModuleConverters.ErrorBrush : ModuleConverters.DimBrush)
+        : ModuleConverters.TextBrush(State);
+
+    /// <summary>A crashed module keeps its crash status; the note only replaces the calm states.</summary>
+    public void SetNote(string? text, bool isError)
+    {
+        NoteIsError = isError;
+        NoteText = text;
+        RaiseShown();
+    }
+
+    private void RaiseShown()
+    {
+        OnPropertyChanged(nameof(ShownStateText));
+        OnPropertyChanged(nameof(DotBrush));
+        OnPropertyChanged(nameof(StateBrush));
+    }
+
     public ModuleStatusViewModel(ModuleStatus s, Func<string, Task> start, Func<string, Task> stop)
     {
         Name = s.Name;
@@ -543,6 +661,8 @@ public sealed partial class ModuleStatusViewModel : ObservableObject
         RamText = s.WorkingSetBytes is { } b && s.ProcessId != null ? $"{b / 1048576} МБ" : "—";
         Details = s.ProcessId is { } pid ? $"pid {pid} · {RamText}" : "не запущен";
         Error = s.State == ModuleState.Crashed ? s.LastError : null;
+        if (s.State == ModuleState.Crashed && NoteText is not null) { NoteText = null; }
+        RaiseShown();
     }
 
     [RelayCommand]

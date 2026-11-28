@@ -18,4 +18,30 @@ public static class DotEnv
         }
         return result;
     }
+
+    /// <summary>
+    /// Sets (or, for a null/empty value, removes) KEY in a .env file, keeping every other line (comments included).
+    /// The value is never logged. Atomic: temp file + move.
+    /// </summary>
+    public static void Upsert(string path, string key, string? value)
+    {
+        var lines = File.Exists(path) ? File.ReadAllLines(path).ToList() : [];
+        var idx = lines.FindIndex(l =>
+        {
+            var t = l.Trim();
+            var eq = t.IndexOf('=');
+            return !t.StartsWith('#') && eq > 0 && t[..eq].Trim() == key;
+        });
+        if (string.IsNullOrEmpty(value))
+        {
+            if (idx < 0) return;
+            lines.RemoveAt(idx);
+        }
+        else if (idx >= 0) lines[idx] = $"{key}={value}";
+        else lines.Add($"{key}={value}");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        var tmp = path + ".tmp";
+        File.WriteAllLines(tmp, lines);
+        File.Move(tmp, path, overwrite: true);
+    }
 }

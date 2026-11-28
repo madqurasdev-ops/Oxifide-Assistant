@@ -45,7 +45,8 @@ public partial class App : Application
 
             _modules = new ModuleManager(registry, env);
             var pipeline = new AssistantPipeline(_modules);
-            var settingsVm = new SettingsViewModel(store, settings, new McpMemoryActions(_modules), keys);
+            var keyStore = new EnvFileKeyStore(Path.Combine(registry.BaseDirectory, "..", ".env"), env);
+            var settingsVm = new SettingsViewModel(store, settings, new McpMemoryActions(_modules), keys, keyStore);
             _vm = new MainViewModel(_modules, pipeline, settingsVm, new BrainStatusService(_modules, env), applier,
                 new VoiceStatusService(_modules));
             _vm.ShowWindowRequested += ShowWindow;

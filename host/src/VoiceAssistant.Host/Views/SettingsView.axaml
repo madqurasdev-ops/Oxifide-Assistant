@@ -8,6 +8,17 @@
   <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="10,10,10,12" Spacing="8" DataContext="{Binding Settings}" x:DataType="vm:SettingsViewModel">
 
+      <!-- Voice status line; only while XTTS fell back to Piper (not an error: Muted text, no banner). -->
+      <c:Card Header="МОДУЛИ · СТАТУС ГОЛОСА" IsVisible="{Binding VoiceStatusLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="14,*,Auto" ToolTip.Tip="{Binding TtsFallbackTip}">
+          <Ellipse Width="6" Height="6" VerticalAlignment="Center" HorizontalAlignment="Left"
+                   Fill="{DynamicResource Brush.State.Listen}"/>
+          <TextBlock Grid.Column="1" Classes="strong" Text="Голос"/>
+          <TextBlock Grid.Column="2" Classes="mono" Text="{Binding VoiceStatusLine}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource Brush.Text.Muted}"/>
+        </Grid>
+      </c:Card>
+
       <c:Card Header="РАСПОЗНАВАНИЕ · WHISPER">
         <StackPanel Spacing="4">
           <RadioButton Theme="{StaticResource Radio.Card}" GroupName="stt" IsChecked="{Binding IsSttTiny}">
@@ -42,12 +53,14 @@
           <RadioButton Theme="{StaticResource Radio.Card}" GroupName="tts" IsChecked="{Binding IsXtts}">
             <Grid ColumnDefinitions="68,*">
               <TextBlock Classes="radioName" Text="XTTS-V2"/>
-              <TextBlock Grid.Column="1" Classes="radioHint" Text="Клонирование. Нужен локальный референс, в репозиторий не кладётся."/>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Classes="radioHint" Text="Клонирование. Нужен локальный референс, в репозиторий не кладётся."/>
+                <TextBlock Classes="radioHint" Text="{Binding TtsFallbackText}" ToolTip.Tip="{Binding TtsFallbackTip}"
+                           Foreground="{DynamicResource Brush.Text.Muted}"
+                           IsVisible="{Binding TtsFallbackText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              </StackPanel>
             </Grid>
           </RadioButton>
-          <TextBlock Classes="dim" Text="{Binding TtsFallbackText}" TextWrapping="Wrap" Margin="2,2,0,0"
-                     Foreground="{DynamicResource Brush.State.Error}"
-                     IsVisible="{Binding TtsFallbackText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
         </StackPanel>
       </c:Card>
 
@@ -69,9 +82,30 @@
         </StackPanel>
       </c:Card>
 
-      <c:Card Header="ПРОВАЙДЕР МОЗГОВ">
+      <c:Card Header="ПРОВАЙДЕР МОЗГОВ" Name="KeysCard">
         <StackPanel Spacing="4">
           <v:ProviderButtons/>
+          <TextBlock Classes="strong" Text="Ключи API" Margin="0,6,0,0"/>
+          <TextBlock Classes="dim" Text="Хранятся в .env рядом с репозиторием и не показываются обратно." TextWrapping="Wrap"/>
+          <ItemsControl ItemsSource="{Binding Providers}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="6"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProviderOptionViewModel">
+                <Grid ColumnDefinitions="78,*,Auto,Auto">
+                  <TextBlock Classes="radioName" Text="{Binding Title}" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" Classes="key" Text="{Binding KeyInput}" PasswordChar="•"
+                           Watermark="{Binding KeyWatermark}" FontFamily="{StaticResource Font.Mono}"/>
+                  <Button Grid.Column="2" Theme="{StaticResource Btn.Secondary}" Content="Сохранить" FontSize="12"
+                          Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding SaveKeyCommand}"/>
+                  <Button Grid.Column="3" Theme="{StaticResource Btn.Secondary}" Content="Удалить" FontSize="12"
+                          Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding RemoveKeyCommand}"
+                          IsVisible="{Binding HasKey}"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <ToggleSwitch IsChecked="{Binding BrainOllama}" OnContent="Ollama (локально, без ключа)"
                         OffContent="Ollama (локально, без ключа)" FontSize="12" MinHeight="26" Margin="0,4,0,0"/>
           <ToggleSwitch IsChecked="{Binding BrainLocalSkills}" OnContent="Навыки без LLM: время, дата, таймер, калькулятор"
@@ -114,6 +148,10 @@
   </ScrollViewer>
 
   <UserControl.Styles>
+    <!-- Key fields: never a reveal button, even if the theme offers one for password boxes. -->
+    <Style Selector="TextBox.key /template/ ToggleButton#PasswordRevealButton">
+      <Setter Property="IsVisible" Value="False"/>
+    </Style>
     <Style Selector="TextBlock.radioName">
       <Setter Property="FontSize" Value="11"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
