@@ -1,0 +1,14 @@
+# XTTS-v2 on Windows + NVIDIA (RTX 50xx / Blackwell needs CUDA 12.8 builds). Python 3.11.
+#   py -3.11 -m pip install -r requirements-xtts-cu128.txt
+# torch 2.8 on purpose: torch/torchaudio >= 2.9 make coqui-tts require torchcodec (+ FFmpeg DLLs on Windows).
+# transformers < 5: with transformers 5.x coqui-tts 0.28 XTTS crashes in generate()
+#   (AttributeError: 'NoneType' object has no attribute 'get_seq_length'), verified 27.11.2026.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.8.0+cu128
+torchaudio==2.8.0+cu128
+coqui-tts==0.28.0
+transformers==4.57.6
+huggingface-hub==0.36.2
+six==1.17.0
+soundfile>=0.12
+piper-tts==1.8.0

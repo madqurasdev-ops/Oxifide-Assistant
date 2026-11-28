@@ -28,6 +28,33 @@ beam_size = 1
 unload_after_s = 300         # free RAM after inactivity (0 = never)
 
 [tts]
-model = "ru_RU-irina-medium.onnx"   # Piper voice (+ .onnx.json next to it), relative to models dir
-length_scale = 1.0
-unload_after_s = 600
+engine = "auto"              # auto (XTTS-v2 if reference + CUDA + model, else Piper) | xtts | piper; env VA_TTS_ENGINE wins
+model = "ru_RU-denis-medium.onnx"   # Piper fallback voice, male (alt: ru_RU-dmitri-medium.onnx); relative to models dir
+length_scale = 1.0           # Piper: >1 slower
+unload_after_s = 600         # kill the XTTS worker / drop Piper after inactivity (0 = never)
+max_sentence_chars = 180     # streaming unit; XTTS ru limit is 182 chars
+piper_process = true         # Piper in a child process: unload returns the RAM (false = in-process, faster first word)
+
+[tts.pronunciations]         # whole-word replacements before TTS (built in: ВДНХ, ГП, КПК, АК, ДШ)
+# "Ганза" = "Гáнза"
+
+[tts.xtts]                   # zero-shot clone, no fine-tuning; see docs/TTS.md
+model_dir = "xtts_v2"        # config.json, model.pth, vocab.json (relative to models dir); fetch_voice_models.py --xtts
+reference = ""               # clips OUTSIDE the repo: file, folder or paths joined by os.pathsep; env VA_VOICE_REF wins
+language = "ru"
+device = "auto"              # auto/cuda: GPU or Piper fallback | cpu: slow, only for tests
+python = ""                  # interpreter for the worker process (empty = same as va-voice)
+cache_dir = ""               # speaker-latents cache (empty = <models dir>/../cache/xtts-latents)
+temperature = 0.7            # lower = steadier timbre/intonation; 0.85 (config default) drifts more
+repetition_penalty = 5.0     # stops babble/loops on long sentences without flattening prosody (10 = too stiff)
+top_k = 50
+top_p = 0.85
+length_penalty = 1.0
+speed = 1.0
+enable_text_splitting = false   # we already split into sentences for streaming
+stream = true                # inference_stream: audio starts before the sentence is finished
+stream_chunk_size = 20
+gpt_cond_len = 30            # use up to 30 s of reference for the GPT latents
+gpt_cond_chunk_len = 6       # averaged over 6 s chunks: steadier clone from several clips
+max_ref_length = 30          # per clip, seconds
+ref_trim_db = 40             # preprocessing: trim silence quieter than peak-40 dB

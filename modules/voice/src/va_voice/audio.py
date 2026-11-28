@@ -4,6 +4,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections.abc import Iterable
 from typing import Any, Protocol
 
 from .config import SAMPLE_RATE, AudioSettings
@@ -72,6 +73,18 @@ class SoundDeviceSpeaker:
                 out.write(pcm[i:i + chunk])
         return True
 
+    def play_stream(self, chunks: Iterable[bytes], sample_rate: int, stop: threading.Event) -> bool:
+        """Play PCM chunks as they arrive through one open output stream (no gaps between sentences)."""
+        sd = require("sounddevice", "audio")
+        step = sample_rate // 10 * 2
+        with sd.RawOutputStream(samplerate=sample_rate, channels=1, dtype="int16", device=self._device) as out:
+            for pcm in chunks:
+                for i in range(0, len(pcm), step):
+                    if stop.is_set():
+                        return False
+                    out.write(pcm[i:i + step])
+        return not stop.is_set()
+
 
 class NullMic:
     """Silent microphone delivering real-time paced blocks."""
@@ -90,6 +103,12 @@ class NullMic:
 class NullSpeaker:
     def play(self, pcm: bytes, sample_rate: int, stop: threading.Event) -> bool:
         return not stop.wait(len(pcm) / 2 / sample_rate)
+
+    def play_stream(self, chunks: Iterable[bytes], sample_rate: int, stop: threading.Event) -> bool:
+        for pcm in chunks:
+            if stop.wait(len(pcm) / 2 / sample_rate):
+                return False
+        return True
 
 
 def build_audio(cfg: AudioSettings) -> tuple[type[MicStream] | Any, Speaker]:

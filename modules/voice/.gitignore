@@ -1,0 +1,12 @@
+# Voice references (game audio = third-party IP), downloaded models and caches never go into git.
+voice.toml
+*.wav
+*.flac
+*.ogg
+*.mp3
+*.onnx
+*.onnx.json
+*.pt
+*.pth
+xtts_v2/
+xtts-latents/
