@@ -20,9 +20,9 @@ pre_roll_ms = 300
 no_speech_timeout_s = 6
 
 [stt]
-model = "small"              # tiny | base | small | medium | path; "base" for weaker CPUs
-device = "cpu"
-compute_type = "int8"
+model = "base"               # tiny | base | small (or a path to a local model); host settings override: VA_STT_MODEL
+device = "auto"              # auto (CUDA if available, CPU fallback) | cuda | cpu; override: VA_STT_DEVICE
+compute_type = "auto"        # auto: float16 on CUDA, int8 on CPU
 language = "ru"              # empty = auto-detect
 beam_size = 1
 unload_after_s = 300         # free RAM after inactivity (0 = never)
