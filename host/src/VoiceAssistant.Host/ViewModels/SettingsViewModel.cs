@@ -30,6 +30,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Voice status line, e.g. «Piper (XTTS недоступен: нет CUDA)»; null while there is no fallback.</summary>
     [ObservableProperty] private string? _voiceStatusLine;
     [ObservableProperty] private string? _ttsFallbackTip;
+    /// <summary>XTTS-v2 cannot be chosen while <c>tts.fallback.code</c> is <c>no_cuda</c> (Piper keeps working).</summary>
+    [ObservableProperty] private bool _xttsEnabled = true;
     /// <summary>No usable Brain provider: banner «Нет ключа облачного провайдера.» + «нет ключа» on the module row.</summary>
     [ObservableProperty] private bool _noProvider;
     [ObservableProperty] private string _noProviderText = "Нет ключа облачного провайдера.";
@@ -79,7 +81,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public bool IsSttBase { get => SttModel == "base"; set { if (value) SttModel = "base"; } }
     public bool IsSttSmall { get => SttModel == "small"; set { if (value) SttModel = "small"; } }
     public bool IsPiper { get => TtsEngine == "piper"; set { if (value) TtsEngine = "piper"; } }
-    public bool IsXtts { get => TtsEngine == "xtts"; set { if (value) TtsEngine = "xtts"; } }
+    public bool IsXtts { get => TtsEngine == "xtts"; set { if (value && XttsEnabled) TtsEngine = "xtts"; } }
     public string WakeThresholdText => WakeThreshold.ToString("0.00", CultureInfo.InvariantCulture);
     public string MusicVolumeText => $"{Math.Round(MusicVolume)}%";
 
@@ -232,6 +234,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         TtsFallbackText = fb is null ? null : "недоступен: " + fb.Reason;
         VoiceStatusLine = fb is null ? null : $"Piper (XTTS недоступен: {fb.Reason})";
         TtsFallbackTip = fb?.Message;
+        XttsEnabled = fb?.Code != "no_cuda";
     }
 
     partial void OnBrainProviderChanged(string value)

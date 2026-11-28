@@ -263,6 +263,12 @@
     <Style Selector="^:focus-visible">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Hot}"/>
     </Style>
+    <!-- Option that cannot be chosen right now (XTTS-v2 without CUDA): dimmed name and marker, no hover. -->
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
   </ControlTheme>
 
   <!-- Карточка (панель) внутри окна. -->

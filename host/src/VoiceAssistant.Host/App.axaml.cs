@@ -26,6 +26,7 @@ public partial class App : Application
     private NativeMenuItem? _trayMic;
     private WindowIcon? _iconOn;
     private WindowIcon? _iconMuted;
+    private WindowIcon? _iconError;
     private HostLog? _log;
     private FileSystemWatcher? _envWatcher;
     private CancellationTokenSource? _envDebounce;
@@ -120,8 +121,9 @@ public partial class App : Application
 
     private void CreateTray()
     {
-        _iconOn = LoadIcon("tray.ico");
-        _iconMuted = LoadIcon("tray-muted.ico");
+        _iconOn = LoadIcon(TrayAsset(TrayIconKind.Normal));
+        _iconMuted = LoadIcon(TrayAsset(TrayIconKind.Muted));
+        _iconError = LoadIcon(TrayAsset(TrayIconKind.Error));
         _trayToggle = new NativeMenuItem();
         _trayToggle.Click += (_, _) => ToggleWindow();
         _trayMic = new NativeMenuItem();
@@ -137,6 +139,14 @@ public partial class App : Application
         SyncTray();
     }
 
+    /// <summary>Asset file of a tray icon variant.</summary>
+    public static string TrayAsset(TrayIconKind kind) => kind switch
+    {
+        TrayIconKind.Error => "tray-error.ico",
+        TrayIconKind.Muted => "tray-muted.ico",
+        _ => "tray.ico",
+    };
+
     private static WindowIcon LoadIcon(string name) =>
         new(AssetLoader.Open(new Uri($"avares://VoiceAssistant.Host/Assets/{name}")));
 
@@ -146,7 +156,12 @@ public partial class App : Application
         _trayToggle!.Header = _vm.TrayToggleText;
         _trayMic!.Header = _vm.TrayMicText;
         _tray.ToolTipText = _vm.TrayToolTip;
-        _tray.Icon = _vm.MicEnabled ? _iconOn : _iconMuted;
+        _tray.Icon = _vm.TrayIcon switch
+        {
+            TrayIconKind.Error => _iconError,
+            TrayIconKind.Muted => _iconMuted,
+            _ => _iconOn,
+        };
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -154,7 +169,8 @@ public partial class App : Application
         switch (e.PropertyName)
         {
             case nameof(MainViewModel.TrayToggleText) or nameof(MainViewModel.TrayMicText)
-                or nameof(MainViewModel.TrayToolTip) or nameof(MainViewModel.MicEnabled):
+                or nameof(MainViewModel.TrayToolTip) or nameof(MainViewModel.MicEnabled)
+                or nameof(MainViewModel.TrayIcon):
                 SyncTray();
                 break;
             case nameof(MainViewModel.IsToastVisible):
