@@ -19,7 +19,7 @@ class AudioSettings:
 
 
 WAKE_ENGINES = ("vosk", "sherpa", "openwakeword")
-DEFAULT_THRESHOLDS = {"vosk": 0.9, "sherpa": 0.25, "openwakeword": 0.5}
+DEFAULT_THRESHOLDS = {"vosk": 0.8, "sherpa": 0.25, "openwakeword": 0.5}
 
 
 @dataclass
@@ -32,7 +32,7 @@ class WakeSettings:
 
     engine: str = "vosk"
     keywords: list[str] = field(default_factory=lambda: ["артём"])  # "артем" is not in small-ru vocab (ignored)
-    threshold: float | None = None  # vosk: word confidence 0..1 (0.9) | sherpa: keywords_threshold (0.25) | oww (0.5)
+    threshold: float | None = None  # vosk: word confidence 0..1 (0.8) | sherpa: keywords_threshold (0.25) | oww (0.5)
     enabled_on_start: bool = True  # start listening as soon as the process is up
     capture_followup: bool = True  # record the command after the wake word and hand it to the host as a WAV
     followup_timeout_s: float = 5.0  # wait this long for the command to start after the wake word

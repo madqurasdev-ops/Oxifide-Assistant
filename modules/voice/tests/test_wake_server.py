@@ -24,7 +24,7 @@ LOUD = struct.pack(f"<{BLOCK_BYTES // 2}h", *[int(8000 * math.sin(i / 3)) for i 
 
 def test_default_wake_is_vosk_artem(monkeypatch):
     w = WakeSettings()
-    assert (w.engine, w.keywords, w.threshold) == ("vosk", ["артём"], 0.9)
+    assert (w.engine, w.keywords, w.threshold) == ("vosk", ["артём"], 0.8)
     assert w.enabled_on_start and w.vosk_model == "vosk-model-small-ru-0.22"
     assert "hey_jarvis" not in w.models
     monkeypatch.delenv("VA_WAKE_ENGINE", raising=False)

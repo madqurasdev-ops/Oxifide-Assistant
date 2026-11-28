@@ -8,7 +8,7 @@ backend = "sounddevice"      # sounddevice | null (silent mic, mute speaker: for
 [wake]                       # always-on «Артём»; details and measurements: docs/WAKE-ARTEM.md
 engine = "vosk"              # vosk (v1 default, small-ru grammar) | sherpa (lighter, v2 fine-tuned KWS) | openwakeword
 keywords = ["артём"]         # vosk/sherpa; «артем» (без ё) нет в словаре small-ru
-# threshold =                # default per engine: vosk 0.9 (word confidence) | sherpa 0.25 | openwakeword 0.5
+# threshold =                # default per engine: vosk 0.8 (word confidence) | sherpa 0.25 | openwakeword 0.5
 vosk_model = "vosk-model-small-ru-0.22"   # in models dir; python tools/download_wake_model.py vosk
 vosk_garbage = "builtin"     # filler words in the grammar against false alarms | none | path to a words file
 # sherpa_model = "kws/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16"   # download_wake_model.py sherpa

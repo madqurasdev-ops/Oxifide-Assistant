@@ -35,7 +35,7 @@ stdlib-MCP без `mcp`/pydantic/numpy/torch). В контракте v1.0 они
 
 ## Wake-word «Артём» (кратко, подробно — `docs/WAKE-ARTEM.md`)
 - По умолчанию **Vosk small-ru** в режиме грамматики `["артём", <слова-заполнители>, "[unk]"]`, порог — confidence
-  слова (`[wake].threshold`, 0.9). Модель вне репозитория: `python tools/download_wake_model.py vosk`
+  слова (`[wake].threshold`, 0.8). Модель вне репозитория: `python tools/download_wake_model.py vosk`
   (sha256-проверка) → `$VA_MODELS_DIR/vosk-model-small-ru-0.22`; extra `.[wake]`.
 - Альтернатива: `engine = "sherpa"` (sherpa-onnx KWS, ~130 МБ RSS против ~220 МБ у Vosk), extra `.[wake-sherpa]`,
   `download_wake_model.py sherpa`. openWakeWord — extra `.[wake-oww]`.
