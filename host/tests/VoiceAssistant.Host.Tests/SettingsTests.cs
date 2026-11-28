@@ -19,6 +19,39 @@ public class SettingsTests
         Assert.Equal(70, s.MusicVolume);
         Assert.True(s.BrainLocalSkills);
         Assert.False(s.BrainOllama);
+        Assert.True(s.WakeWordEnabled);
+        Assert.True(s.SpeakReplies);
+        Assert.True(new VoiceAssistant.Core.Pipeline.PipelineOptions().WakeWordEnabled);
+    }
+
+    [Fact]
+    public void Env_overrides_wake_word_even_when_file_exists()
+    {
+        var path = Fixtures.TempSettingsPath();
+        var store = new SettingsStore(path);
+        store.Save(new HostSettings { WakeWordEnabled = false, SttModel = "small" });
+        var loaded = store.Load(new Dictionary<string, string> { [EnvKeys.WakeWordEnabled] = "1" });
+        Assert.True(loaded.WakeWordEnabled);
+        Assert.Equal("small", loaded.SttModel); // STT: file still wins over VA_STT_MODEL
+    }
+
+    [Fact]
+    public void Invalid_stt_model_warns_and_falls_back_to_base()
+    {
+        var s = new HostSettings { SttModel = "large-v3" }.Normalized();
+        Assert.Equal("base", s.SttModel);
+        Assert.Contains(s.Warnings, w => w.Contains("large-v3"));
+    }
+
+    [Fact]
+    public void Broken_settings_file_has_a_warning()
+    {
+        var path = Fixtures.TempSettingsPath();
+        File.WriteAllText(path, "{ not json");
+        var s = new SettingsStore(path).Load();
+        Assert.Equal("base", s.SttModel);
+        Assert.True(s.WakeWordEnabled);
+        Assert.NotEmpty(s.Warnings);
     }
 
     [Fact]

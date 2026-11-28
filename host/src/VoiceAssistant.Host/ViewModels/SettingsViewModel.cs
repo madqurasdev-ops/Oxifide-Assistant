@@ -77,6 +77,14 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public HostSettings Current => _current;
 
+    /// <summary>Persist the always-on wake-word flag (the tray mic toggle).</summary>
+    public void SetWakeWordEnabled(bool value) =>
+        Update(nameof(HostSettings.WakeWordEnabled), s => s.WakeWordEnabled = value);
+
+    public void SetSpeakReplies(bool value) =>
+        Update(nameof(HostSettings.SpeakReplies), s => s.SpeakReplies = value);
+
+
     public bool IsSttTiny { get => SttModel == "tiny"; set { if (value) SttModel = "tiny"; } }
     public bool IsSttBase { get => SttModel == "base"; set { if (value) SttModel = "base"; } }
     public bool IsSttSmall { get => SttModel == "small"; set { if (value) SttModel = "small"; } }

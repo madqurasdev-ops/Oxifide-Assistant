@@ -149,6 +149,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         TickClock();
 
         // Always-on wake word: the mic is on at launch whenever PipelineOptions.WakeWordEnabled (default true).
+        SpeakReplies = pipeline.Options.SpeakReplies;
         MicEnabled = pipeline.Options.WakeWordEnabled;
         _ = RefreshKeysAsync();
         ApplyModuleNotes();
@@ -295,6 +296,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(MicToolTip));
         OnPropertyChanged(nameof(TrayMicText));
         OnPropertyChanged(nameof(TrayToolTip));
+        Settings.SetWakeWordEnabled(value);
         if (value) StartWakeLoop();
         else StopWakeLoop();
     }
@@ -302,6 +304,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSpeakRepliesChanged(bool value)
     {
         _pipeline.Options.SpeakReplies = value;
+        Settings.SetSpeakReplies(value);
         if (value) _pipeline.ResetVoiceOutput(); // re-enabling = "try TTS again" after fixing the setup
     }
 
@@ -335,18 +338,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void StartWakeLoop()
     {
-        if (!_runWakeLoop || _wakeLoop != null) return;
+        if (!_runWakeLoop) return;
+        if (_pipeline.UsesWakeProcess)
+        {
+            _ = _pipeline.SetWakeEnabledAsync(true);
+            return;
+        }
+        if (_wakeLoop != null) return;
         _wakeLoop = new CancellationTokenSource();
         _ = _pipeline.RunWakeLoopAsync(_wakeLoop.Token);
     }
 
     private void StopWakeLoop()
     {
+        if (_pipeline.UsesWakeProcess)
+        {
+            _ = _pipeline.SetWakeEnabledAsync(false);
+            return;
+        }
         _wakeLoop?.Cancel();
         _wakeLoop = null;
     }
 
-    public bool IsWakeLoopRunning => _wakeLoop != null;
+    public bool IsWakeLoopRunning => _wakeLoop != null || _pipeline.WakeActive;
 
     // ---- feed, modules, RAM, clock ------------------------------------------------------------
 

@@ -84,6 +84,8 @@ public partial class App : Application
                 _log?.Write(s.Name, s.State is ModuleState.Crashed ? $"state={s.State} error={s.LastError}" : $"state={s.State} pid={s.ProcessId}");
             };
             var pipeline = new AssistantPipeline(_modules);
+            pipeline.Options.WakeWordEnabled = settings.WakeWordEnabled;
+            pipeline.Options.SpeakReplies = settings.SpeakReplies;
             pipeline.ErrorOccurred += e => _log?.Write("pipeline", e);
             pipeline.StateChanged += st => _log?.Write("pipeline", $"state={st}"); // Idle/Listening/Thinking/Speaking/Error
             pipeline.Diagnostic += e => _log?.Write("pipeline", e);
@@ -113,6 +115,9 @@ public partial class App : Application
             desktop.ShutdownRequested += (_, _) => Shutdown();
             WatchEnv();
             _ = _modules.StartAutostartAsync();
+            _ = pipeline.StartAsync();
+            foreach (var warning in settings.Warnings)
+                _log?.Write("settings", warning);
         }
         base.OnFrameworkInitializationCompleted();
     }

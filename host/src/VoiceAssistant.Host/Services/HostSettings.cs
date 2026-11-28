@@ -17,6 +17,13 @@ public sealed class HostSettings
     public string SttModel { get; set; } = "base";
     public string TtsEngine { get; set; } = "piper";
     public double WakeThreshold { get; set; } = 0.50;
+    /// <summary>Always-on wake-word at launch (env VA_WAKE_WORD_ENABLED overrides the saved file).</summary>
+    public bool WakeWordEnabled { get; set; } = true;
+    /// <summary>Speak the assistant's replies (persisted with the rest of settings.json).</summary>
+    public bool SpeakReplies { get; set; } = true;
+    /// <summary>Load/validation messages; not persisted.</summary>
+    [JsonIgnore]
+    public List<string> Warnings { get; set; } = [];
     /// <summary>null = pick by key presence (NVIDIA if its key is set, else first provider with a key).</summary>
     public string? BrainProvider { get; set; }
     /// <summary>Local Ollama provider in the Brain (env BRAIN_OLLAMA).</summary>
@@ -38,7 +45,13 @@ public sealed class HostSettings
     public HostSettings Normalized()
     {
         var s = (HostSettings)MemberwiseClone();
-        s.SttModel = SttModels.Contains(s.SttModel) ? s.SttModel : "base";
+        const string sttWarn = "Неизвестная модель Whisper";
+        s.Warnings = [.. Warnings.Where(w => !w.StartsWith(sttWarn, StringComparison.Ordinal))];
+        if (!SttModels.Contains(s.SttModel))
+        {
+            s.Warnings.Add($"{sttWarn} «{s.SttModel}», используется base.");
+            s.SttModel = "base";
+        }
         s.TtsEngine = NormalizeTtsEngine(s.TtsEngine) ?? "piper";
         s.WakeThreshold = Math.Round(Math.Clamp(s.WakeThreshold, 0.10, 0.90) / 0.05) * 0.05;
         s.BrainProvider = BrainProviders.Contains(s.BrainProvider) ? s.BrainProvider : null;
@@ -99,6 +112,7 @@ public static class EnvKeys
     public const string SttModel = "VA_STT_MODEL";
     public const string TtsEngine = "VA_TTS_ENGINE";
     public const string WakeThreshold = "VA_WAKE_THRESHOLD";
+    public const string WakeWordEnabled = "VA_WAKE_WORD_ENABLED";
     public const string BrainProviderOrder = "BRAIN_PROVIDER_ORDER";
     public const string BrainOllama = "BRAIN_OLLAMA";
     public const string BrainLocalSkills = "BRAIN_LOCAL_SKILLS";
@@ -144,24 +158,38 @@ public sealed class SettingsStore(string path)
     /// <summary>Reads settings; when there is no file yet, seeds STT/TTS from the .env values so existing setups keep working.</summary>
     public HostSettings Load(IReadOnlyDictionary<string, string>? env = null)
     {
+        HostSettings s;
+        var fromFile = false;
         try
         {
             if (File.Exists(Path))
-                return (JsonSerializer.Deserialize<HostSettings>(File.ReadAllText(Path), Json) ?? new HostSettings()).Normalized();
+            {
+                s = JsonSerializer.Deserialize<HostSettings>(File.ReadAllText(Path), Json) ?? new HostSettings();
+                fromFile = true;
+            }
+            else
+                s = new HostSettings();
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             // A broken settings file must not keep the host from starting: fall back to defaults.
+            s = new HostSettings();
+            s.Warnings.Add("Файл настроек повреждён, используются значения по умолчанию.");
         }
-        var s = new HostSettings();
         if (env != null)
         {
-            if (env.TryGetValue(EnvKeys.SttModel, out var stt)) s.SttModel = stt.Trim().ToLowerInvariant();
-            if (env.TryGetValue(EnvKeys.TtsEngine, out var tts) && HostSettings.NormalizeTtsEngine(tts) is { } engine) s.TtsEngine = engine;
-            if (env.TryGetValue(EnvKeys.BrainOllama, out var ol)) s.BrainOllama = Flag(ol, false);
-            if (env.TryGetValue(EnvKeys.BrainLocalSkills, out var ls)) s.BrainLocalSkills = Flag(ls, true);
-            if (env.TryGetValue(EnvKeys.MusicBackend, out var mb) && HostSettings.NormalizeMusicBackend(mb) is { } backend) s.MusicBackend = backend;
-            if (env.TryGetValue(EnvKeys.MusicDotyfiAppIds, out var ids)) s.MusicDotyfiAppIds = ids.Trim();
+            if (!fromFile)
+            {
+                if (env.TryGetValue(EnvKeys.SttModel, out var stt)) s.SttModel = stt.Trim().ToLowerInvariant();
+                if (env.TryGetValue(EnvKeys.TtsEngine, out var tts) && HostSettings.NormalizeTtsEngine(tts) is { } engine) s.TtsEngine = engine;
+                if (env.TryGetValue(EnvKeys.BrainOllama, out var ol)) s.BrainOllama = Flag(ol, false);
+                if (env.TryGetValue(EnvKeys.BrainLocalSkills, out var ls)) s.BrainLocalSkills = Flag(ls, true);
+                if (env.TryGetValue(EnvKeys.MusicBackend, out var mb) && HostSettings.NormalizeMusicBackend(mb) is { } backend) s.MusicBackend = backend;
+                if (env.TryGetValue(EnvKeys.MusicDotyfiAppIds, out var ids)) s.MusicDotyfiAppIds = ids.Trim();
+            }
+            // Wake-word can be forced from the environment even when settings.json already exists.
+            if (env.TryGetValue(EnvKeys.WakeWordEnabled, out var wake) && !string.IsNullOrWhiteSpace(wake))
+                s.WakeWordEnabled = Flag(wake, true);
         }
         return s.Normalized();
     }
