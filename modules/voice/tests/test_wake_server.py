@@ -248,3 +248,45 @@ def test_utterance_handoff_roundtrip(utterance_dir):
     assert load_utterance("ffffffffffffffff") is None
     with pytest.raises(ValueError):
         utterance_path("../../etc/passwd")
+
+
+class FakeRec:
+    """Stands in for vosk.KaldiRecognizer: partial says 'артём' from block 3 on; FinalResult carries the word conf."""
+
+    def __init__(self, conf: float):
+        self.conf, self.blocks, self.finalized = conf, 0, 0
+
+    def AcceptWaveform(self, block: bytes) -> bool:  # noqa: N802
+        self.blocks += 1
+        return False
+
+    def PartialResult(self) -> str:  # noqa: N802
+        return json.dumps({"partial": "артём" if self.blocks >= 3 else ""})
+
+    def FinalResult(self) -> str:  # noqa: N802
+        self.finalized += 1
+        return json.dumps({"text": "артём", "result": [{"word": "артём", "conf": self.conf, "start": 0.1, "end": 0.2}]})
+
+
+def vosk_spotter(conf: float, confirm_ms: int):
+    from va_voice.wake_engines import VoskSpotter
+    sp = VoskSpotter.__new__(VoskSpotter)
+    sp.keywords, sp.threshold = {"артём"}, 0.8
+    sp.partial_confirm_bytes = confirm_ms * 32
+    sp.rec, sp._fed, sp._buf, sp._buf_start, sp._partial_since = FakeRec(conf), 0, bytearray(), 0, None
+    return sp
+
+
+def test_vosk_partial_confirm_fires_before_end_of_utterance():
+    sp, block = vosk_spotter(0.95, 160), bytes(2560)  # 80 ms blocks
+    hits = [sp.process(block) for _ in range(5)]
+    # partial appears at block 3, stays for 160 ms -> decided at block 5, long before any silence endpoint
+    assert [i for i, h in enumerate(hits) if h] == [4]
+    assert hits[4].phrase == "артём" and hits[4].score == 0.95 and sp.rec.finalized == 1
+
+
+def test_vosk_partial_confirm_still_applies_word_confidence_and_can_be_off():
+    low = vosk_spotter(0.5, 160)
+    assert not any(low.process(bytes(2560)) for _ in range(8))  # conf < threshold: no wake
+    off = vosk_spotter(0.95, 0)
+    assert not any(off.process(bytes(2560)) for _ in range(8)) and off.rec.finalized == 0

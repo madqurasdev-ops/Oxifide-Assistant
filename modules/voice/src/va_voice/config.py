@@ -39,6 +39,10 @@ class WakeSettings:
     # --- vosk ---
     vosk_model: str = "vosk-model-small-ru-0.22"  # dir in models dir (tools/download_wake_model.py)
     vosk_garbage: str = "builtin"  # builtin | none | path to a words file (grammar filler against false alarms)
+    # Latency: do not wait for Vosk's end-of-utterance silence. When the partial result has contained a keyword for this
+    # long (ms of audio) the recognizer is finalized early and the keyword's own per-word confidence is checked against
+    # `threshold` as usual. 0 = off (decide on final results only; ~1 s later).
+    partial_confirm_ms: int = 160
     # --- sherpa-onnx KWS ---
     sherpa_model: str = "kws/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16"
     keywords_file: str = ""  # optional ready sherpa-format keywords file (else tokenized with bpe.model)

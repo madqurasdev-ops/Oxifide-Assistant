@@ -60,6 +60,7 @@ class VoskSpotter:
         if not self.keywords:
             raise ValueError("wake.keywords is empty: configure at least one keyword (e.g. \"артём\")")
         self.threshold = float(w.threshold)
+        self.partial_confirm_bytes = int(w.partial_confirm_ms) * SAMPLE_RATE * 2 // 1000
         garbage: list[str] = []
         if w.vosk_garbage == "builtin":
             garbage = read_words(BUILTIN_GARBAGE)
@@ -76,17 +77,32 @@ class VoskSpotter:
         self._fed = 0  # bytes fed to this recognizer
         self._buf = bytearray()  # audio since the last final result
         self._buf_start = 0  # byte offset of _buf in the recognizer timeline
+        self._partial_since: int | None = None  # _fed when the keyword first showed up in the current partial
 
     def process(self, block: bytes) -> Hit | None:
         self._buf += block
         self._fed += len(block)
         if not self.rec.AcceptWaveform(block):
+            if self.partial_confirm_bytes and (hit := self._partial_hit()):
+                return hit
             if len(self._buf) > self.MAX_BUFFER_S * SAMPLE_RATE * 2:  # never ending "speech": drop old audio
                 cut = len(self._buf) - int(self.MAX_BUFFER_S * SAMPLE_RATE * 2)
                 del self._buf[:cut]
                 self._buf_start += cut
             return None
         return self._final(json.loads(self.rec.Result()))
+
+    def _partial_hit(self) -> Hit | None:
+        """Early decision: keyword in the partial for `partial_confirm_ms` -> finalize now, then the normal conf check."""
+        words = json.loads(self.rec.PartialResult()).get("partial", "").split()
+        if not self.keywords.intersection(words):
+            self._partial_since = None
+            return None
+        if self._partial_since is None:
+            self._partial_since = self._fed
+        if self._fed - self._partial_since < self.partial_confirm_bytes:
+            return None
+        return self._final(json.loads(self.rec.FinalResult()))
 
     def _final(self, result: dict[str, Any]) -> Hit | None:
         hit = None
@@ -98,6 +114,7 @@ class VoskSpotter:
                 break
         self._buf = bytearray()
         self._buf_start = self._fed
+        self._partial_since = None
         return hit
 
     def reset(self) -> None:
