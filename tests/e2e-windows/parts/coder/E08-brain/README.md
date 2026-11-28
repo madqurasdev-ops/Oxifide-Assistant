@@ -33,7 +33,7 @@ py -3.11 .\e08_brain.py --repo C:\src\Oxifide-Assistant --out .\results
 ```
 
 Параметры обёртки: `-RepoRoot`, `-Python` (если `py -3.11` не в PATH), `-OutDir`.
-Скрипт сам стартует `modules\brain\.venv\...\python.exe -m va_brain`. Код выхода: `0` = PASS или PARTIAL, `1` = FAIL.
+Скрипт сам стартует `modules\brain\.venv\...\python.exe -m va_brain`. Код выхода: `1`, если есть хотя бы один FAIL; `0`, если только PASS и/или SKIP (итог PASS или PARTIAL).
 
 Linux (проверка набора):
 
@@ -109,4 +109,4 @@ Set-Location $repo
 dotnet run --project $proj -- --timer-seconds 5
 ```
 
-Успех: код выхода 0, в последней строке stdout JSON с `"status":"PASS"` у шагов E08-H1…H4. Временный `VA_DATA_DIR` после прогона удаляется, память пользователя не трогается. venv Личности и Памяти необязательны (тогда контекст собирается упрощённо).
+Успех: в последней строке stdout JSON со `"status":"PASS"` у шагов E08-H1…H4; код выхода `0`. Если хотя бы один шаг FAIL — код выхода `1` (тот же принцип, что у `e08_brain.py`: FAIL → 1, только PASS и/или SKIP → 0). Временный `VA_DATA_DIR` после прогона удаляется, память пользователя не трогается. venv Личности и Памяти необязательны (тогда контекст собирается упрощённо).

@@ -2,7 +2,7 @@
 """E08: Brain MCP checks — local skills, no-keys reply, optional per-key and Ollama.
 
 Python 3.11. Talks to va_brain over MCP stdio (coder/common/mcp_stdio.py).
-Does not print API key values. Exit 0 = PASS or PARTIAL (optional steps skipped), 1 = FAIL.
+Does not print API key values. Exit 1 if any check is FAIL; 0 if only PASS and/or SKIP.
 """
 from __future__ import annotations
 
@@ -311,7 +311,7 @@ def main() -> int:
 
     jp, tp = report.write()
     print(f"overall={report.overall()}  report={tp}", flush=True)
-    return 0 if report.overall() in ("PASS", "PARTIAL") else 1
+    return 1 if any(c["status"] == "FAIL" for c in report.checks) else 0
 
 
 if __name__ == "__main__":

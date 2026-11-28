@@ -123,7 +123,7 @@ try { Directory.Delete(dataDir, true); } catch { /* ignore */ }
 List<string> errs; lock (errors) errs = errors.ToList();
 Console.WriteLine(JsonSerializer.Serialize(new { checks, notes = optional, pipeline_errors = errs },
     new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-return 0;
+return checks.Any(c => c["status"] as string == "FAIL") ? 1 : 0;
 
 static Dictionary<string, string> ParseArgs(string[] a)
 {

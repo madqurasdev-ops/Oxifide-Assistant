@@ -1,5 +1,6 @@
 ﻿# E08: Brain. Автор: coder (parts\coder\E08-brain\e08_brain.py и hostcheck/, не переписывались).
 # Основной прогон — e08_brain.py (навыки без ключей + опциональные ключи). PARTIAL (обязательные PASS, ключи SKIP) = успех, не FAIL.
+# Код выхода частей: 1, если есть хотя бы один FAIL; иначе 0 (PASS и/или SKIP). Статусы шагов главные; exit 1 без FAIL-шага — расхождение.
 # Дополнительно: HostCheck (реальный AssistantPipeline). Корень репо передаём явно из run_all
 # (VA_REPO_ROOT, --repo и -p:RepoRoot): автопоиск от .csproj в ките нашёл бы сам worktree кита (без Skills).
 
@@ -20,19 +21,20 @@ function Invoke-E08Brain($Ctx) {
     $doc = Read-CoderReport $out 'E08-brain'
     if ($null -eq $doc) {
         $msg = $r.Stdout + ' ' + $r.Stderr
-        $prereq = ($r.ExitCode -ne 0 -and ($msg -match 'venv not found|Repo not found|no modules/brain'))
-        $o = [pscustomobject]@{ ok = $false; prereq = $prereq; error = ('e08_brain.py не дал JSON (exit ' + $r.ExitCode + '): ' + (( $msg -split "`n" | Where-Object { $_ } | Select-Object -Last 2) -join ' ') ) }
+        $prereq = ($r.ExitCode -ne 0 -and ($msg -match 'venv not found'))
+        $o = [pscustomobject]@{ ok = $false; prereq = $prereq; exit = $r.ExitCode; error = ('e08_brain.py не дал JSON (exit ' + $r.ExitCode + '): ' + (( $msg -split "`n" | Where-Object { $_ } | Select-Object -Last 2) -join ' ') ) }
         $Ctx.Shared['Part_E08brain'] = $o; return $o
     }
-    # Exit 0 при PASS и PARTIAL. Несколько SKIP по ключам — не провал.
+    # Статусы шагов главные. SKIP по ключам — не провал. Exit 1 без FAIL — расхождение (не меняет статус шага).
     $o = [pscustomobject]@{ ok = $true; steps = @($doc.checks); overall = [string]$doc.overall; exit = $r.ExitCode; json = (Join-Path $out 'E08-brain.json') }
+    $o | Add-Member -NotePropertyName exitMismatch -NotePropertyValue (Get-E08ExitMismatch -Steps $o.steps -ExitCode $r.ExitCode -Name 'e08_brain.py')
     $Ctx.Shared['Part_E08brain'] = $o
     return $o
 }
 
 function Get-E08BrainStep($Ctx, [string]$Id) {
     $null = Invoke-E08Brain $Ctx
-    return (Get-CachedPartStep $Ctx 'Part_E08brain' $Id)
+    return (Add-E08ExitMismatchNote (Get-CachedPartStep $Ctx 'Part_E08brain' $Id) $Ctx 'Part_E08brain')
 }
 
 function Invoke-E08Host($Ctx) {
@@ -51,7 +53,9 @@ function Invoke-E08Host($Ctx) {
     if ($b.ExitCode -ne 0) {
         $errs = @($b.Stdout -split "`r?`n" | Where-Object { $_ -match 'error ' } | ForEach-Object { ($_ -replace '^.*?: error ', 'error ' -replace '\s*\[.*$', '') } | Select-Object -Unique -First 3)
         $apiMissing = ($b.Stdout -match 'CS0234|CS0246|CS0103|CS1061')
-        $o = [pscustomobject]@{ ok = $false; prereq = [bool]$apiMissing; error = ('сборка HostCheck не прошла (exit ' + $b.ExitCode + '): ' + ($errs -join ' | ') + ' — в RepoRoot нет API Skills/LocalTimer (нужна ветка вроде 8139105); см. ' + $b.LogPath) }
+        $hint = ''
+        if ($apiMissing) { $hint = ' — в RepoRoot нет API Skills/LocalTimer (нужна ветка вроде 8139105)' }
+        $o = [pscustomobject]@{ ok = $false; prereq = [bool]$apiMissing; error = ('сборка HostCheck не прошла (exit ' + $b.ExitCode + '): ' + ($errs -join ' | ') + $hint + '; см. ' + $b.LogPath) }
         $Ctx.Shared['Part_E08host'] = $o; return $o
     }
     $dll = Get-ChildItem -LiteralPath (Join-Path $art 'bin') -Filter 'HostCheck.dll' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -66,13 +70,43 @@ function Invoke-E08Host($Ctx) {
         $Ctx.Shared['Part_E08host'] = $o; return $o
     }
     $o = [pscustomobject]@{ ok = $true; steps = @($ojson.checks); exit = $r.ExitCode }
+    $o | Add-Member -NotePropertyName exitMismatch -NotePropertyValue (Get-E08ExitMismatch -Steps $o.steps -ExitCode $r.ExitCode -Name 'HostCheck')
     $Ctx.Shared['Part_E08host'] = $o
     return $o
 }
 
 function Get-E08HostStep($Ctx, [string]$Id) {
     $null = Invoke-E08Host $Ctx
-    return (Get-CachedPartStep $Ctx 'Part_E08host' $Id)
+    return (Add-E08ExitMismatchNote (Get-CachedPartStep $Ctx 'Part_E08host' $Id) $Ctx 'Part_E08host')
+}
+
+function Get-E08ExitMismatch {
+    param($Steps, [int]$ExitCode, [string]$Name)
+    $hasFail = $false
+    foreach ($s in @($Steps)) {
+        $st = [string](Get-PsProp $s 'status')
+        if (-not $st) { $st = [string](Get-PsProp $s 'Status') }
+        if ($st.ToUpper() -eq 'FAIL') { $hasFail = $true; break }
+    }
+    if ($ExitCode -ne 0 -and -not $hasFail) {
+        return ('расхождение: ' + $Name + ' exit ' + $ExitCode + ' при отсутствии FAIL-шагов (ожидался 0, если только PASS/SKIP)')
+    }
+    if ($ExitCode -eq 0 -and $hasFail) {
+        return ('расхождение: ' + $Name + ' exit 0 при наличии FAIL-шага (ожидался 1)')
+    }
+    return $null
+}
+
+function Add-E08ExitMismatchNote($Res, $Ctx, [string]$CacheKey) {
+    if ($null -eq $Res) { return $Res }
+    if (-not $Ctx.Shared.ContainsKey($CacheKey)) { return $Res }
+    $o = $Ctx.Shared[$CacheKey]
+    $note = $null
+    if ($o.PSObject.Properties['exitMismatch']) { $note = $o.exitMismatch }
+    if (-not $note) { return $Res }
+    if ($Res.Metrics) { $Res.Metrics['exit_mismatch'] = [string]$note }
+    if ($Res.Detail -notmatch 'расхождение:') { $Res.Detail = (($Res.Detail + ' | ' + $note).Trim(' ', '|')) }
+    return $Res
 }
 
 @{
