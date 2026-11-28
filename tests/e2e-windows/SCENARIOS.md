@@ -193,6 +193,7 @@
 | E08-08 | Ключ GEMINI_API_KEY задан: has_key, complete без утечки секрета | auto | выполняется | как E08-07 для Gemini; нет ключа — SKIP |
 | E08-09 | Ключ OPENROUTER_API_KEY задан: has_key, complete без утечки секрета | auto | выполняется | как E08-07 для OpenRouter; нет ключа — SKIP |
 | E08-10 | Ollama (OLLAMA_BASE_URL задан): complete через ollama или честный no_provider | auto | выполняется | если URL задан — провайдер ollama в статусе и ответ или brain_unavailable; иначе SKIP |
+| E08-H0 | Хост: корень репо разрешён, проверка стартовала без ошибки | auto | выполняется | шага E08-H0 в JSON нет (старт ок) либо FAIL с reason (repo_not_found\|startup_error) и error, exit 1 |
 | E08-H1 | Хост (AssistantPipeline): «Который час?» — навык time, время совпадает с ОС | auto | выполняется | H1 PASS, расхождение с часами ОС ≤ 2 мин |
 | E08-H2 | Хост: таймер срабатывает через TimerFired (дрейф ≤ 1.5 с) | auto | выполняется | H2 PASS |
 | E08-H3 | Хост: «Отмени таймер» снимает; повторно — «нечего снимать» | auto | выполняется | H3 PASS |

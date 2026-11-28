@@ -50,7 +50,11 @@ function Invoke-E05Coder($Ctx) {
 function Get-E05CoderStep {
     param($Ctx, [string]$Id, [string]$IfMissing = 'FAIL')
     $null = Invoke-E05Coder $Ctx
-    return (Get-CachedPartStep $Ctx 'Part_E05' $Id -IfMissing $IfMissing)
+    $miss = ''
+    if ($IfMissing -eq 'SKIP') {
+        $miss = 'в результате части нет шага ' + $Id + ' (кодер не добавляет эту проверку, если CUDA недоступна — на CPU/DryRun это ожидаемо)'
+    }
+    return (Get-CachedPartStep $Ctx 'Part_E05' $Id -IfMissing $IfMissing -MissingDetail $miss)
 }
 
 @{

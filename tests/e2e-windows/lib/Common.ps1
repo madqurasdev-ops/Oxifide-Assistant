@@ -449,7 +449,7 @@ function Convert-MetricsFromObject($obj, [string[]]$Skip = @('id', 'title', 'sta
 }
 
 function Get-CachedPartStep {
-    param($Ctx, [string]$CacheKey, [string]$CheckId, [string]$IfMissing = 'FAIL')
+    param($Ctx, [string]$CacheKey, [string]$CheckId, [string]$IfMissing = 'FAIL', [string]$MissingDetail = '')
     $o = $null
     if ($Ctx.Shared.ContainsKey($CacheKey)) { $o = $Ctx.Shared[$CacheKey] }
     if ($null -eq $o) { return (New-StepResult FAIL ('нет результата части ' + $CacheKey)) }
@@ -465,8 +465,11 @@ function Get-CachedPartStep {
     if ($null -eq $c) {
         $miss = $IfMissing
         if (-not $miss) { $miss = 'FAIL' }
-        $why = 'в результате части нет шага ' + $CheckId
-        if ($miss -eq 'SKIP') { $why = $why + ' (кодер не добавляет эту проверку, если CUDA недоступна — на CPU/DryRun это ожидаемо)' }
+        $why = $MissingDetail
+        if (-not $why) {
+            $why = 'в результате части нет шага ' + $CheckId
+            if ($miss -eq 'SKIP') { $why = $why + ' (проверка не добавлена частью)' }
+        }
         return (New-StepResult $miss $why)
     }
     $st = [string](Get-PsProp $c 'status')

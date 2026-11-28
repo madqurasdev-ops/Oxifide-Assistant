@@ -63,7 +63,10 @@ function Invoke-E08Host($Ctx) {
         $o = [pscustomobject]@{ ok = $false; error = 'HostCheck.dll не найден после сборки (искали в artifacts/bin)' }
         $Ctx.Shared['Part_E08host'] = $o; return $o
     }
-    $r = Invoke-Proc -File $dn -Args @($dll.FullName, '--repo', $Ctx.RepoRoot, '--timer-seconds', '5') -TimeoutSec 240 -Name 'e08-hostcheck-run' -Env $envh
+    # VA_E08_HOSTCHECK_REPO — только для проверки: подменяет --repo при уже собранном HostCheck (сборка всегда из Ctx.RepoRoot).
+    $runRepo = $Ctx.RepoRoot
+    if ($env:VA_E08_HOSTCHECK_REPO) { $runRepo = $env:VA_E08_HOSTCHECK_REPO }
+    $r = Invoke-Proc -File $dn -Args @($dll.FullName, '--repo', $runRepo, '--timer-seconds', '5') -TimeoutSec 240 -Name 'e08-hostcheck-run' -Env $envh
     $ojson = Get-LastJsonLine $r.Stdout
     if ($null -eq $ojson) {
         $o = [pscustomobject]@{ ok = $false; error = ('HostCheck не вернул JSON (exit ' + $r.ExitCode + ', timeout=' + $r.TimedOut + '), см. ' + $r.LogPath) }
@@ -75,9 +78,48 @@ function Invoke-E08Host($Ctx) {
     return $o
 }
 
+function Get-E08HostFields($Res, $Ctx, [string]$Id) {
+    if ($null -eq $Res) { return $Res }
+    if (-not $Ctx.Shared.ContainsKey('Part_E08host')) { return $Res }
+    $o = $Ctx.Shared['Part_E08host']
+    if ($o.ok) {
+        foreach ($x in @($o.steps)) {
+            $xid = [string](Get-PsProp $x 'id')
+            if (-not $xid) { $xid = [string](Get-PsProp $x 'Id') }
+            if ($xid -ne $Id) { continue }
+            $reason = [string](Get-PsProp $x 'reason')
+            $err = [string](Get-PsProp $x 'error')
+            $bits = @()
+            if ($reason) { $bits += ('reason=' + $reason) }
+            if ($err) { $bits += ('error=' + $err) }
+            if ($bits.Count -gt 0) {
+                if ($Res.Metrics) {
+                    if ($reason) { $Res.Metrics['reason'] = $reason }
+                    if ($err) { $Res.Metrics['error'] = $err }
+                }
+                if ($Res.Detail -notmatch 'reason=') {
+                    $Res.Detail = (($Res.Detail + ' | ' + ($bits -join '; ')).Trim(' ', '|'))
+                }
+            }
+            break
+        }
+    }
+    return (Add-E08ExitMismatchNote $Res $Ctx 'Part_E08host')
+}
+
 function Get-E08HostStep($Ctx, [string]$Id) {
     $null = Invoke-E08Host $Ctx
-    return (Add-E08ExitMismatchNote (Get-CachedPartStep $Ctx 'Part_E08host' $Id) $Ctx 'Part_E08host')
+    $h0miss = 'E08-H0 нет в JSON — корень репо разрешён, проверка стартовала без ошибки'
+    if ($Id -eq 'E08-H0') {
+        return (Get-E08HostFields (Get-CachedPartStep $Ctx 'Part_E08host' 'E08-H0' -IfMissing SKIP -MissingDetail $h0miss) $Ctx $Id)
+    }
+    $h0 = Get-CachedPartStep $Ctx 'Part_E08host' 'E08-H0' -IfMissing SKIP -MissingDetail $h0miss
+    if ($h0.Status -eq 'FAIL') {
+        $why = 'не запускались: E08-H0 FAIL'
+        if ($h0.Detail) { $why = $why + ' (' + $h0.Detail + ')' }
+        return (New-StepResult BLOCKED $why)
+    }
+    return (Get-E08HostFields (Get-CachedPartStep $Ctx 'Part_E08host' $Id) $Ctx $Id)
 }
 
 function Get-E08ExitMismatch {
@@ -146,7 +188,10 @@ function Add-E08ExitMismatchNote($Res, $Ctx, [string]$CacheKey) {
     @{ Id = 'E08-10'; Title = 'Ollama (OLLAMA_BASE_URL задан): complete через ollama или честный no_provider'; Type = 'auto'; DryRun = 'run'
        Expected = 'если URL задан — провайдер ollama в статусе и ответ или brain_unavailable; иначе SKIP'
        Action = { param($Ctx) Get-E08BrainStep $Ctx 'E08-10' } },
-    @{ Id = 'E08-H1'; Title = 'Хост (AssistantPipeline): «Который час?» — навык time, время совпадает с ОС'; Type = 'auto'; DryRun = 'run'; TimeoutSec = 900
+    @{ Id = 'E08-H0'; Title = 'Хост: корень репо разрешён, проверка стартовала без ошибки'; Type = 'auto'; DryRun = 'run'; TimeoutSec = 900
+       Expected = 'шага E08-H0 в JSON нет (старт ок) либо, при неверном --repo/VA_REPO_ROOT, FAIL с reason (repo_not_found|startup_error) и error, exit 1'
+       Action = { param($Ctx) Get-E08HostStep $Ctx 'E08-H0' } },
+    @{ Id = 'E08-H1'; Title = 'Хост (AssistantPipeline): «Который час?» — навык time, время совпадает с ОС'; Type = 'auto'; DryRun = 'run'
        Expected = 'H1 PASS, расхождение с часами ОС ≤ 2 мин'
        Action = { param($Ctx) Get-E08HostStep $Ctx 'E08-H1' } },
     @{ Id = 'E08-H2'; Title = 'Хост: таймер срабатывает через TimerFired (дрейф ≤ 1.5 с)'; Type = 'auto'; DryRun = 'run'
