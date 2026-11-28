@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using VoiceAssistant.Core.Contracts;
 using VoiceAssistant.Core.Modules;
 using VoiceAssistant.Core.Pipeline;
@@ -337,5 +338,22 @@ public class ErrorStateTests
     {
         Assert.Equal(file, App.TrayAsset(kind));
         Assert.True(Avalonia.Platform.AssetLoader.Exists(new Uri("avares://VoiceAssistant.Host/Assets/" + file)));
+    }
+
+    /// <summary>
+    /// The supervisor publishes ModuleState.Crashed (start failed: no executable). That must reach the tray error
+    /// icon via StatusChanged → OnModuleStatus, not only via a test calling Update() on the row.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task Supervisor_crash_reaches_the_tray_error_icon()
+    {
+        var vm = Fixtures.MainVm(out _, out _, out var modules);
+        Assert.Equal(TrayIconKind.Normal, vm.TrayIcon);
+        try { await modules.GetClientAsync(ModuleNames.Brain); }
+        catch (Exception) { /* command in the fixture does not exist */ }
+        for (var i = 0; i < 10; i++) Dispatcher.UIThread.RunJobs();
+        Assert.Equal(ModuleState.Crashed, Row(vm, ModuleNames.Brain).State);
+        Assert.Equal(TrayIconKind.Error, vm.TrayIcon);
+        Assert.StartsWith("Артём · модуль не отвечает", vm.TrayToolTip);
     }
 }
