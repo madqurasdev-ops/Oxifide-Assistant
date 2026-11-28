@@ -1,78 +1,68 @@
 # Integrator E2E kit — STATUS
 
-Обновлено: 2026-11-27 09:27 Europe/Amsterdam (11:27 MSK).
-Каталог: `/workspace/e2e-kit/integrator/` (вне репозитория).
+Обновлено: 2026-11-28 12:22 MSK (UTC+3). Каталог: `/workspace/e2e-kit/integrator/` (вне репозитория). Предыдущая сессия оборвалась 27.11 в 11:27 MSK.
+Дедлайн «готово»: 16:30 MSK, общий — 18:00 MSK.
 
-Статус: **план зафиксирован, реализация в работе**. Финал целевой — до 15:30 Europe/Amsterdam.
+Статус: **E07 и E01 написаны полностью, на диске, проверены разбором и (для E07, насколько возможно) прогнаны на Linux. Не прогонялось на Windows/RTX 5060/Dotify — это остаётся
+ручным прогоном у MadQura.**
 
-## Что уже известно
+## Что лежит
 
-- Каталога соглашений Тестировщика в `/workspace/e2e-kit/` ещё нет (есть только черновик Основного кодера `coder/common/mcp_stdio.py` и пустые E05/E06). Вводим свой контракт результата в `README.md` так, чтобы `tests/e2e-windows/run_all.ps1` мог вызывать сценарии единообразно.
-- Источники правды (только чтение, без правок worktree):
-  - установщик: `/workspace/wt/int-installer-windows` — `scripts/setup.ps1` (идемпотентный, `-Force` ломает идемпотентность, индекс cu128, `$MinNvidiaDriver = 570`, лог `%LOCALAPPDATA%\VoiceAssistant\logs\setup-*.log`). **Пинок torch==2.8.0 ещё не влит**: по умолчанию ставится «последняя с индекса», `-TorchVersion` есть. `scripts/fetch_voice_models.py` в этой ветке нет (есть у кодера в `core-voice-tts-xtts-on-int`).
-  - контракты: `/workspace/wt/contracts-memory-ci` HEAD ожидаем `8c351e0` — `scripts/check_contracts.py` уже делает initialize → tools/list → tools/call health. В `host/modules.json` нет music.
-  - музыка: `/workspace/wt/int-music-dotyfi` — backends `auto|dotyfi|smtc|keys|stub`, env `VA_MUSIC_BACKEND`, `VA_MUSIC_DOTYFI_APP_IDS`.
-  - пайплайн: `/workspace/wt/int-e2e-pipeline` (чужой worktree, только читаем). Уже есть `HostLog` (`%LOCALAPPDATA%\VoiceAssistant\logs\host-YYYYMMDD.log`, формат `yyyy-MM-dd HH:mm:ss.fff [source] message`), супервизор `ModuleManager.ReapIdleAsync` (таймауты из `host/modules.json`, проверка каждые `idleCheckIntervalSeconds`), состояния `Idle/Listening/Thinking/Speaking/Error`, `UserFacingErrors`. `docs/RUNBOOK.md` пока нет.
+| файл | что |
+|---|---|
+| `README.md` | запуск, общие параметры, **контракт результата** (`<OutDir>\<scenario>-result.json`, статусы PASS/FAIL/SKIP/MANUAL, код возврата), что сдавать, источники правды (хэши) |
+| `E07-modules/E07-modules.ps1`, `SCENARIO.md` | 8 шагов E07.01–E07.08 (health MCP · voice preload/unload+RAM · хост по требованию/по простою+RAM · убитый модуль · фраза/Idle · SMTC app id Dotify · music pause/play · пауза музыки на время ответа) |
+| `E01-install/E01-install.ps1`, `SCENARIO.md` | 8 шагов E01.01–E01.08 (предусловия · первый setup.ps1 · повторный/идемпотентность · torch 2.8.0+cu128 на 5060 · tray.png · хост+RAM · иконка в трее · Setup.exe) |
+| `common/E2e.ps1` | общие функции: лог, шаги (`Invoke-E2eStep`), `New-StepResult`, ручные вопросы, JSON, маскирование секретов, процессы/RAM/дерево хоста, cleanup, запуск процессов с таймаутом (5.1-совместимо), MCP-сеанс |
+| `common/mcp_health.py` | stdio-MCP сеанс (initialize → tools/list → call/sleep/rss), stdlib, Python 3.11 |
+| `common/smtc_sessions.py` | список/ожидание/запись PlaybackStatus SMTC-сессий (app id Dotify) |
+| `common/torch_check.py` | torch/CUDA/устройство/capability |
+| `common/Check-Syntax.ps1` | Parser::ParseFile + конструкции вне 5.1 + BOM (запускается и в pwsh, и в powershell.exe 5.1) |
 
-## Контракт результата (черновик для run_all.ps1)
+Нумерация шагов E07 изменилась относительно чернового плана (план 27.11: E07.02 «запуск+выгрузка», E07.03 «убитый», E07.04 SMTC, E07.05 music, E07.06 пауза): теперь
+voice-RAM через MCP — отдельный шаг E07.02, хостовый запуск/простой — E07.03, «убитый» разделён на авто-часть E07.04 и ручную E07.05, music — E07.06–E07.08.
 
-- Параметры общие: `-RepoRoot`, `-OutDir`, `-NonInteractive`, плюс флаги сценария (`-SkipCleanInstall`, `-BuildInstaller`, `-SkipMusic`, `-SkipIdleWait`, `-HostAliveSeconds`).
-- Каждый шаг независим (падение одного не роняет остальные); чистка процессов в `finally`.
-- Статусы шага: `PASS` / `FAIL` / `SKIP` / `MANUAL`.
-- JSON: `$OutDir/<scenario>-result.json` — `scenario`, `startedAt`, `finishedAt`, `exitCode`, `steps[]` (`id`, `title`, `kind` AUTO|MANUAL, `status`, `detail`, `durationSeconds`, `artifacts[]`).
-- Код возврата: `0`, если нет `FAIL`; `MANUAL` без ответа при `-NonInteractive` не считается провалом (остаётся MANUAL); `SKIP` не провал.
-- Скрипты: Windows PowerShell 5.1, UTF-8 с BOM, без `??` / `?.` / ternary / `ForEach-Object -Parallel` / `&&`.
+## Проверено (28.11 на Linux, pwsh 7.7 + Python 3.11/3.13)
 
-## План шагов
+* `Parser::ParseFile` для всех 4 `.ps1`: 0 ошибок; все с UTF-8 BOM. `common/Check-Syntax.ps1`: замечаний нет (на заведомо плохом файле ловит `??`, `?:`, `&&`,
+  `-Parallel`, `$IsWindows`, `Join-Path` с 3 аргументами, `[Environment]::ProcessId`, `-AsHashtable`, `utf8BOM`, `ArgumentList`, `` `e``, не-ASCII без BOM).
+* PSScriptAnalyzer 1.25: `PSUseCompatibleSyntax` (5.1), `PSUseCompatibleCommands` и `PSUseCompatibleTypes` (профиль Windows PowerShell 5.1 / Server 2019), BOM-правило — без замечаний.
+* `python3 -m py_compile common/*.py` — ok.
+* **E07.01** прогнан по-настоящему: `mcp_health.py` против реальных модулей (brain/voice/personality/memory из `contracts-memory-ci` через `PYTHONPATH`, т.к. editable-пути
+  venv там указывают на переехавший каталог) и music (`stub`, ветка `int-music-dotyfi`): initialize → tools/list → health ok, `serverInfo.name`, RSS (≈67 МБ каждый), сверка с контрактом работает
+  (ловит отсутствующие tools).
+* **E07.02** — логика проверена на фейковом voice-сервере (PASS при возврате памяти, FAIL при 0 %); на реальном voice без `faster_whisper` честно FAIL (`MissingDependency`).
+* **E07.03/04/05** — весь поток (старт хоста, ожидание модулей, RAM, выгрузка по простою, убийство, разбор строк лога `crashed`/`state=Crashed`/`[pipeline]`) прогнан на Linux
+  с фейковым «хостом» (shell-скрипт, пишущий строки в формате `HostLog`) и вводом через stdin: PASS.
+* **E07.07** на `stub`-backend: PASS (стартует с `play`, `pause`→`paused`, `play`→`playing`).
+* `Invoke-E2eProcess` (таймаут, кавычки аргументов, маскирование), `Invoke-E2eStep` (исключение → FAIL, шум в выводе, MANUAL при `-NonInteractive`), JSON-результат — самотест.
+* E01: на Linux исполняется только E01.05 (остальные — SKIP «не Windows»); разбор итоговой таблицы setup.ps1 проверен на реальном выводе `setup.ps1 -DryRun` (v2).
 
-### E01 — установка и первый запуск (`E01-install/`)
+## НЕ проверено (только разбор/чтение кода) — нужен Windows
 
-| id | kind | суть |
-|---|---|---|
-| E01.01 | AUTO | Предусловия: Python 3.11, (опц.) .NET 8, `nvidia-smi --query-gpu=driver_version,name` ≥ 570, устройство 5060. |
-| E01.02 | AUTO | Первый/чистый `setup.ps1` (долго). Пропуск: `-SkipCleanInstall` — тогда используем уже поставленное. `-Force` только если явно просили чистую установку (разрушительно). |
-| E01.03 | AUTO | Повторный `setup.ps1` (без `-Force`): rc 0, быстрее, venv на месте, модели не перекачиваются (сравниваем stamps/mtime/лог). |
-| E01.04 | AUTO | voice venv: `torch.__version__` начинается с `2.8.0` и содержит `+cu128`; `torch.cuda.is_available()`; имя устройства содержит `5060`; capability `(12, 0)`; маленький тензор на cuda. **Зависимость:** пинок 2.8.0 в установщике/setup ещё может отсутствовать — при другой cu128-версии шаг FAIL с явной пометкой. |
-| E01.05 | AUTO | `host/Assets/tray.png` **или** путь, который реально открывает хост (`host/src/VoiceAssistant.Host/Assets/tray.png` / publish). Без файла хост падает `FileNotFoundException`. |
-| E01.06 | AUTO | Старт хоста (`host/publish/VoiceAssistant.Host.exe` или `dotnet run`), процесс жив N секунд, RSS/WorkingSet хоста в простое < 200 МБ (без модулей). |
-| E01.07 | MANUAL | «Иконка в трее видна?» (`Read-Host` y/n; при `-NonInteractive` — MANUAL без ответа). |
-| E01.08 | AUTO/SKIP | По флагу `-BuildInstaller`: найти `ISCC.exe`, собрать `installer/oxifide.iss`, проверить `Setup.exe` / `Oxifide-Assistant-Setup-*.exe`. |
+nvidia-smi/драйвер/5060, запуск `powershell.exe -File setup.ps1` (Start-Process с перенаправлением, OEM-кодировка вывода), повтор и «отпечаток» идемпотентности, torch_check на cu128/sm_120,
+запуск `VoiceAssistant.Host.exe` и RAM (CIM `Win32_Process`), `taskkill /T`, SMTC через PyWinRT (E07.06/08), реальный Dotify (E07.07), Inno Setup (E01.08), цикл
+`Wait-E07ModuleProcs` на настоящем дереве процессов (venv-лаунчер Windows + дочерний python), точный текст `crashed: exit code` на Windows (код 1 / -1).
 
-### E07 — взаимодействие модулей (`E07-modules/`)
+## Находки по ходу (важно для склейки/установщика)
 
-| id | kind | суть |
-|---|---|---|
-| E07.01 | AUTO | Health всех MCP-серверов из `host/modules.json` (и music, если контракт/папка есть): хелпер `common/mcp_health.py` — initialize → tools/call health → JSON. На Linux в pwsh этот шаг можно прогнать. |
-| E07.02 | AUTO / SKIP | Запуск по требованию и выгрузка по простою: дерево процессов хоста (`Win32_Process` / ParentProcessId, python по CommandLine), WorkingSet до/после idle. Таймауты из `modules.json`. Короткий idle — только если хост даёт env/конфиг (пока не подтверждено); иначе ждать реальный таймаут с запасом или `-SkipIdleWait`. |
-| E07.03 | AUTO+MANUAL | Убитый модуль (`Stop-Process`): в логе хоста запись о деградации / `state=Crashed` и возврат в Idle, если такие строки есть; MANUAL «фраза прозвучала в характере Артёма». Если нет текстового триггера диалога и нет записи `state=Idle` в логе — не выдумываем: MANUAL/SKIP + пункт в списке «нужно от склейки». |
-| E07.04 | AUTO+MANUAL | SMTC: список сессий `GlobalSystemMediaTransportControlsSessionManager` с `SourceAppUserModelId` (через модуль music / маленький `common/smtc_sessions.py`). Попросить включить трек в Dotify, записать найденный app id (ключ для `VA_MUSIC_DOTYFI_APP_IDS`). `-SkipMusic` — SKIP. |
-| E07.05 | AUTO | `music` status / pause / play через MCP и смена PlaybackStatus. |
-| E07.06 | AUTO/MANUAL/SKIP | Пауза музыки на время ответа ассистента — только по наблюдаемому (лог хоста / SMTC PlaybackStatus). Если склейка ещё не пишет сигнал и нет CLI-триггера диалога — MANUAL/SKIP с причиной. |
+1. **`tray.png` отсутствует** в `int-installer-windows-v2` (`5e569aa`): `host/src/VoiceAssistant.Host/Assets/tray.png` нет, а `App.axaml`/`MainWindow.axaml` ссылаются на `/Assets/tray.png`. В `int-installer-windows`
+   (`d28ae00`) файл есть (278 байт). E01.05 на v2 как есть даст FAIL.
+2. **Пауза музыки (E07.08) сработает только если процесс music уже запущен**: `AssistantPipeline.DuckMusicAsync` выходит, если `!IsRegistered(Music) || !IsRunning(Music)`. music стартует по требованию
+   (tool-вызов), поэтому при «просто играет Dotify и ассистент отвечает» пауза не случится, пока Мозги не вызовут `music.*` или music не станет `autostart`. В `int-e2e-pipeline` `host/modules.json` music ещё нет.
+3. Фраза при убитом модуле по коду — `UserFacingErrors.Brain(...)` («Мозги сейчас не отвечают: …» / «…не ответили вовремя»), нейтральная, без характера Артёма; Idle в лог хоста не пишется.
+4. `setup.ps1` v2: XTTS качается только с `-AgreeCpml`/`COQUI_TOS_AGREED=1` (иначе строка `SKIP`), каталог `models\xtts_v2` (в v1 был `xtts-v2`) — скрипт учитывает оба имени.
 
-## Общие файлы
+## Нужно от склейки для полной автоматизации (просьбы)
 
-- `common/E2e.ps1` — лог, PASS/FAIL/SKIP/MANUAL, JSON, маскирование секретов из `.env`, поиск RepoRoot, замер RAM, дерево процессов, finally-cleanup.
-- `common/mcp_health.py` — stdio MCP health (в ките, не в репо).
-- `common/smtc_sessions.py`, `common/torch_check.py`.
-- `README.md` — запуск, параметры, что сдать обратно (JSON + логи, без ключей и без голосовых моделей).
-
-## Проверка на этой машине (Linux)
-
-- Синтаксис: `pwsh` + по возможности PSScriptAnalyzer `PSUseCompatibleSyntax` для 5.1.
-- Прогон, что можно: E07.01 health против реальных модулей в worktree (если есть `.venv`).
-- Остальное (nvidia-smi, SMTC, трей, Inno, idle хоста на Windows) — честно «проверено только синтаксически».
+* Строка лога смены состояния (`[pipeline] state=Idle|Listening|Thinking|Speaking|Error`) — сейчас видно только в UI.
+* Триггер диалога без голоса и без мыши (CLI `--say "текст"` / named pipe / `--once`) — тогда E07.03/04/08 станут полностью AUTO.
+* Env/конфиг для укороченного `idleTimeoutSeconds`/`idleCheckIntervalSeconds` (сейчас E07.03 ждёт реальные 120–315 с).
+* Строки лога про ducking музыки (`music.pause`/`music.play` вызваны) вместо одних «skipped/failed»; `music` в `host/modules.json` хоста.
+* Для Тестировщика: формат `CONTRIBUTING.md` (hashtable `E0X.ps1`, `Invoke-Proc`, `Ask-YesNo`, статус `BLOCKED`) отличается от нашего контракта (скрипты самодостаточны, JSON на выходе) — нужна либо
+  тонкая обёртка, либо принять наш JSON как есть (соответствие полей — в `README.md`). Решать Тестировщику.
 
 ## Зависимости от ещё не влитых веток
 
-- `int/installer-windows` (+ просьба кодера: torch 2.8.0+cu128, `pip install -e modules/voice[xtts]`, `fetch_voice_models.py`, `COQUI_TOS_AGREED=1`).
-- `int/contracts-memory-ci` `8c351e0` (и, позже, music в registry).
-- `int/music-dotyfi`.
-- `int/e2e-pipeline` (супервизор, логи, деградация, пауза музыки) — ветка ещё в работе.
-- Иконка трея: Orchestrator обещал добавить `host/Assets/tray.png`; в установщике уже есть `host/src/VoiceAssistant.Host/Assets/tray.png`.
-
-## Что нужно от склейки для автоматизации (черновик, уточним по коду)
-
-- Стабильная строка лога смены состояния (`state=Idle` / `state=Listening` / …), не только `state=Crashed`.
-- Текстовый триггер диалога (CLI / named pipe / `--once`) без голоса, чтобы убить модуль во время ответа и проверить паузу музыки.
-- Env или тестовый конфиг для укороченного `idleTimeoutSeconds` / `idleCheckIntervalSeconds` (сейчас voice 120 с, personality/brain 300 с).
-- Явный проброс `VA_MUSIC_*` и пауза/возобновление музыки, видимые в логе или через MCP status.
+`int/installer-windows-v2` (читали `5e569aa`, в работе), `int/e2e-pipeline` (`7254d61`; пауза музыки/логи уже есть в ветке), `int/music-dotyfi` (`8eea8cb`), `int/contracts-voice-tts` (`06e6541`),
+контракты `8c351e0`. Если ветки поменяют текст лога хоста (`started pid=`, `stopping (idle > Ns)`, `crashed: exit code`, `state=Crashed`, `[pipeline]`) — подправить регулярки в E07.

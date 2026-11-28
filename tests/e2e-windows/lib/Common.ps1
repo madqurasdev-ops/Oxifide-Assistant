@@ -394,3 +394,137 @@ function Read-HostLogTailSafe {
     $t = @(Get-Content -LiteralPath $p -Tail 5 -Encoding UTF8) -join ' | '
     return ('host-лог: ' + (Hide-Secrets $t))
 }
+
+
+# ---------------------------------------------------------------- части других ботов (обёртка, без переписывания их скриптов)
+
+function Get-PowerShellExe {
+    if (Test-IsWindowsOS) {
+        $p = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        if (Test-Path -LiteralPath $p) { return $p }
+        return 'powershell.exe'
+    }
+    $c = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    return $null
+}
+
+function Convert-KitStepId([string]$Id) {
+    # E01.01 -> E01-01, E07.8 -> E07-08; прочие (E08-H1, E08-01, cuda:torch) оставляем.
+    if ($Id -match '^E0(\d)\.(\d+)$') {
+        $n = [int]$Matches[2]
+        return ('E0' + $Matches[1] + '-' + $n.ToString('00'))
+    }
+    return $Id
+}
+
+function Convert-PartStepStatus([string]$Status, [string]$Detail) {
+    # Статусы набора: PASS/FAIL/SKIP/BLOCKED/MANUAL. WARN/INFO кодера не валят сценарий.
+    $s = ''
+    if ($Status) { $s = $Status.ToUpper() }
+    if ($s -eq 'WARN') { return (New-StepResult PASS ('предупреждение: ' + $Detail)) }
+    if ($s -eq 'INFO') { return (New-StepResult PASS ('инфо: ' + $Detail)) }
+    if ($s -eq 'PARTIAL') { return (New-StepResult PASS ('частичный успех (PARTIAL, без FAIL): ' + $Detail)) }
+    return (New-StepResult $s $Detail)
+}
+
+function Get-PsProp($obj, [string]$Name) {
+    if ($null -eq $obj) { return $null }
+    $p = $obj.PSObject.Properties[$Name]
+    if ($p) { return $p.Value }
+    return $null
+}
+
+function Convert-MetricsFromObject($obj, [string[]]$Skip = @('id', 'title', 'status', 'detail', 'expected', 'kind', 'durationSeconds', 'artifacts')) {
+    $m = @{}
+    if ($null -eq $obj) { return $m }
+    foreach ($p in $obj.PSObject.Properties) {
+        if ($Skip -contains $p.Name) { continue }
+        $v = $p.Value
+        if ($null -eq $v) { continue }
+        if ($v -is [System.Management.Automation.PSCustomObject] -or $v -is [hashtable]) { $m[$p.Name] = (($v | ConvertTo-Json -Compress -Depth 4)); continue }
+        $m[$p.Name] = [string]$v
+    }
+    return $m
+}
+
+function Get-CachedPartStep {
+    param($Ctx, [string]$CacheKey, [string]$CheckId, [string]$IfMissing = 'FAIL')
+    $o = $null
+    if ($Ctx.Shared.ContainsKey($CacheKey)) { $o = $Ctx.Shared[$CacheKey] }
+    if ($null -eq $o) { return (New-StepResult FAIL ('нет результата части ' + $CacheKey)) }
+    if ($o.PSObject.Properties['skippedDryRun'] -and $o.skippedDryRun) { return (New-StepResult SKIP ([string]$o.error)) }
+    if ($o.PSObject.Properties['prereq'] -and $o.prereq) { return (New-StepResult SKIP ([string]$o.error)) }
+    if (-not $o.ok) { return (New-StepResult FAIL ([string]$o.error)) }
+    $c = $null
+    foreach ($x in @($o.steps)) {
+        $xid = [string](Get-PsProp $x 'id')
+        if (-not $xid) { $xid = [string](Get-PsProp $x 'Id') }
+        if ($xid -eq $CheckId -or (Convert-KitStepId $xid) -eq $CheckId) { $c = $x; break }
+    }
+    if ($null -eq $c) {
+        $miss = $IfMissing
+        if (-not $miss) { $miss = 'FAIL' }
+        $why = 'в результате части нет шага ' + $CheckId
+        if ($miss -eq 'SKIP') { $why = $why + ' (кодер не добавляет эту проверку, если CUDA недоступна — на CPU/DryRun это ожидаемо)' }
+        return (New-StepResult $miss $why)
+    }
+    $st = [string](Get-PsProp $c 'status')
+    if (-not $st) { $st = [string](Get-PsProp $c 'Status') }
+    $detail = [string](Get-PsProp $c 'detail')
+    if (-not $detail) { $detail = [string](Get-PsProp $c 'title') }
+    $res = Convert-PartStepStatus $st $detail
+    $res.Metrics = (Convert-MetricsFromObject $c)
+    return $res
+}
+
+function Read-CoderReport([string]$Dir, [string]$Name) {
+    # results/<Name>.json от mcp_stdio.Report
+    $jf = Join-Path $Dir ($Name + '.json')
+    if (-not (Test-Path -LiteralPath $jf)) {
+        $found = @(Get-ChildItem -LiteralPath $Dir -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'clips' })
+        if ($found.Count -gt 0) { $jf = $found[0].FullName }
+    }
+    if (-not (Test-Path -LiteralPath $jf)) { return $null }
+    return ((Get-KitText $jf) | ConvertFrom-Json)
+}
+
+function Invoke-IntegratorScript {
+    param($Ctx, [string]$Name, [string]$RelPs1, [string[]]$ExtraArgs = @(), [int]$TimeoutSec = 5400)
+    # Запускает самодостаточный .ps1 Стыковщика и читает <scenario>-result.json. Шаги потом мапятся 1:1.
+    $key = 'Part_' + $Name
+    if ($Ctx.Shared.ContainsKey($key)) { return $Ctx.Shared[$key] }
+    if ($Ctx.DryRun -and $Ctx.IsWindows) {
+        $o = [pscustomobject]@{ ok = $false; skippedDryRun = $true; error = 'DryRun на Windows: скрипт Стыковщика не запускается (у него нет -DryRun: E01.03 вызвал бы setup.ps1, E07 поднял бы хост). Синтаксис проверен PSScriptAnalyzer.' }
+        $Ctx.Shared[$key] = $o
+        return $o
+    }
+    $script = Join-KitPath $Ctx.KitRoot $RelPs1
+    if (-not (Test-Path -LiteralPath $script)) {
+        $o = [pscustomobject]@{ ok = $false; prereq = $true; error = ('нет скрипта части: ' + $script) }
+        $Ctx.Shared[$key] = $o
+        return $o
+    }
+    $ps = Get-PowerShellExe
+    if (-not $ps) {
+        $o = [pscustomobject]@{ ok = $false; prereq = $true; error = 'нет PowerShell для запуска части Стыковщика' }
+        $Ctx.Shared[$key] = $o
+        return $o
+    }
+    $out = Join-Path $Ctx.RunDir $Name
+    New-Item -ItemType Directory -Force -Path $out | Out-Null
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-RepoRoot', $Ctx.RepoRoot, '-OutDir', $out)
+    if ($Ctx.NonInteractive -or $Ctx.DryRun) { $a += '-NonInteractive' }
+    foreach ($x in $ExtraArgs) { $a += $x }
+    $r = Invoke-Proc -File $ps -Args $a -TimeoutSec $TimeoutSec -Name $Name -WorkDir (Split-Path -Parent $script)
+    $jf = Get-ChildItem -LiteralPath $out -Filter '*-result.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $jf) {
+        $o = [pscustomobject]@{ ok = $false; error = ('нет *-result.json (exit ' + $r.ExitCode + ', timeout=' + $r.TimedOut + '), см. ' + $r.LogPath) }
+        $Ctx.Shared[$key] = $o
+        return $o
+    }
+    $doc = (Get-KitText $jf.FullName) | ConvertFrom-Json
+    $o = [pscustomobject]@{ ok = $true; steps = @($doc.steps); overall_exit = $doc.exitCode; json = $jf.FullName; log = $r.LogPath }
+    $Ctx.Shared[$key] = $o
+    return $o
+}

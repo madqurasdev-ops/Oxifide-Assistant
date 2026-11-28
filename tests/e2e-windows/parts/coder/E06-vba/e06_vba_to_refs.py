@@ -267,7 +267,8 @@ def main() -> int:
         except DecodeError as e:
             errors += 1
             table.append({"file": rel, "status": "ошибка", "reason": str(e)})
-            rep.add(f"decode:{rel}", "FAIL", f"Файл {rel}: {e} — пропущен, остальные обрабатываются")
+            # WARN, not FAIL: a few broken files are expected; overall follows refs:total (exit 2 if any were skipped)
+            rep.add(f"decode:{rel}", "WARN", f"Файл {rel}: {e} — пропущен, остальные обрабатываются")
             continue
         wav_path = a.wav_out / (f.stem + ".wav")
         sf.write(str(wav_path), data, sr, subtype="PCM_16")

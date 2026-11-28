@@ -9,7 +9,7 @@ using VoiceAssistant.Core.Skills;
 
 var opts = ParseArgs(args);
 string Opt(string k, string d = "") => opts.TryGetValue(k, out var v) ? v : d;
-var repo = Path.GetFullPath(Opt("repo", "."));
+var repo = ResolveRepo(Opt("repo", ""));
 string VenvPy(string m) => Path.Combine(repo, "modules", m, ".venv", OperatingSystem.IsWindows() ? "Scripts\\python.exe" : "bin/python");
 var brainPy = Opt("brain-python", VenvPy("brain"));
 var personalityPy = Opt("personality-python", VenvPy("personality"));
@@ -131,4 +131,36 @@ static Dictionary<string, string> ParseArgs(string[] a)
     for (var i = 0; i + 1 < a.Length; i += 2)
         if (a[i].StartsWith("--")) d[a[i][2..]] = a[i + 1];
     return d;
+}
+
+static bool IsRepo(string dir) =>
+    Directory.Exists(Path.Combine(dir, "host")) && Directory.Exists(Path.Combine(dir, "modules"));
+
+/// <summary>--repo, else VA_REPO_ROOT / VA_REPO, else walk up from cwd and the exe folder.</summary>
+static string ResolveRepo(string explicitRepo)
+{
+    if (!string.IsNullOrWhiteSpace(explicitRepo))
+    {
+        var p = Path.GetFullPath(explicitRepo);
+        if (!IsRepo(p))
+            throw new DirectoryNotFoundException($"--repo is not an Oxifide repo (no host/ and modules/): {p}");
+        return p;
+    }
+    foreach (var envName in new[] { "VA_REPO_ROOT", "VA_REPO" })
+    {
+        var e = Environment.GetEnvironmentVariable(envName);
+        if (!string.IsNullOrWhiteSpace(e))
+        {
+            var p = Path.GetFullPath(e);
+            if (!IsRepo(p))
+                throw new DirectoryNotFoundException($"{envName} is not an Oxifide repo: {p}");
+            return p;
+        }
+    }
+    for (var d = new DirectoryInfo(Directory.GetCurrentDirectory()); d != null; d = d.Parent)
+        if (IsRepo(d.FullName)) return d.FullName;
+    for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+        if (IsRepo(d.FullName)) return d.FullName;
+    throw new DirectoryNotFoundException(
+        "Repo not found. Pass --repo PATH, set VA_REPO_ROOT, or run from the repo (a folder with host/ and modules/).");
 }

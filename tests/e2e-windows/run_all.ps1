@@ -36,6 +36,12 @@ param(
     [string]$MetroVoices,
     # E01: не гонять scripts\setup.ps1, использовать уже поставленное.
     [switch]$SkipCleanInstall,
+    # E01: чистая установка — передать setup.ps1 -Force (пересоздаёт venv и пересобирает хост). По умолчанию ВЫКЛЮЧЕНО, разрушительно, только явно.
+    [switch]$CleanInstall,
+    # E01: передать setup.ps1 -AgreeCpml (согласие с лицензией Coqui CPML, некоммерческое использование XTTS-v2). По умолчанию ВЫКЛЮЧЕНО, только явно. Без флага и без COQUI_TOS_AGREED=1 установщик XTTS не качает.
+    [switch]$AgreeCpml,
+    # E01: передать setup.ps1 -SkipXtts (не качать XTTS-v2, ~1.9 ГБ). XTTS проверяет сценарий E05.
+    [switch]$SkipXtts,
     # E01: собрать инсталлятор (нужен Inno Setup ISCC.exe).
     [switch]$BuildInstaller,
     # E07: не ждать выгрузки модулей по простою (idleTimeoutSeconds до 5 минут).
@@ -87,7 +93,8 @@ $ctx = [pscustomobject]@{
     Fixtures = (Join-Path $script:KitRoot 'fixtures'); DryRun = [bool]$DryRun; NonInteractive = [bool]$NonInteractive
     IsWindows = $isWin; ModelsDir = $ModelsDir; WakeModel = $WakeModel; MetroVoices = $MetroVoices; DataDir = $dataDir
     EnvFiles = $envFiles
-    Opt = @{ SkipCleanInstall = [bool]$SkipCleanInstall; BuildInstaller = [bool]$BuildInstaller; SkipIdleWait = [bool]$SkipIdleWait
+    Opt = @{ SkipCleanInstall = [bool]$SkipCleanInstall; CleanInstall = [bool]$CleanInstall; AgreeCpml = [bool]$AgreeCpml
+             SkipXtts = [bool]$SkipXtts; BuildInstaller = [bool]$BuildInstaller; SkipIdleWait = [bool]$SkipIdleWait
              SkipMusic = [bool]$SkipMusic; HostAliveSeconds = $HostAliveSeconds; FalseWakeMinutes = $FalseWakeMinutes }
     Shared = @{}          # данные между шагами и сценариями (например, результат E04-01 нужен E04-02)
     HostProcess = $null
