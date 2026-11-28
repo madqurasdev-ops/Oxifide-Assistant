@@ -45,7 +45,9 @@ ORIGINS = {"§7", "extension"}
 BUNDLE_PATH = CONTRACTS_DIR / "mcp-contracts.json"
 CSHARP_PATH = ROOT / "host" / "src" / "VoiceAssistant.Core" / "Contracts" / "ContractNames.g.cs"
 EVENT_PREFIX = "notifications/"
-TEST_ONLY_FAKE_TOOLS = {"emit", "crash"}  # host/tests fixtures/fake_brain.py helpers, not part of the contract
+# host/tests fixtures/fake_*.py helpers, not part of the contract
+TEST_ONLY_FAKE_TOOLS = {"emit", "crash", "freeze", "env"}
+FAKE_MODULES = {"brain": "fake_brain.py", "voice": "fake_voice.py", "music": "fake_music.py"}
 
 
 # ---------------------------------------------------------------- loading
@@ -233,7 +235,11 @@ def app_tools(app: Any) -> list[tuple[str, dict[str, Any]]]:
 CALL_RE = re.compile(r"\bCallAsync\s*(?:<[^()]*?>)?\s*\(")
 STRICT_CALL_RE = re.compile(r"\bCallAsync\s*(?:<[^()]*?>)?\s*\(\s*ModuleNames\.(\w+)\s*,\s*(\w+)Tools\.(\w+)")
 EVENT_REF_RE = re.compile(r"\b(\w+)Events\.(\w+)")
-HOST_CALL_EXEMPT = {"ModuleManager.cs", "McpClient.cs"}  # CallAsync definitions / delegation
+# CallAsync definitions / delegation. ToolBridge.cs executes tools registered elsewhere; its registration sites
+# (Tools.Register(ModuleNames.X, XTools.Y, …)) are checked like CallAsync below.
+HOST_CALL_EXEMPT = {"ModuleManager.cs", "McpClient.cs", "ToolBridge.cs"}
+REGISTER_RE = re.compile(r"\bTools\.Register\s*\(")
+STRICT_REGISTER_RE = re.compile(r"\bTools\.Register\s*\(\s*ModuleNames\.(\w+)\s*,\s*(\w+)Tools\.(\w+)")
 
 
 def pascal(name: str) -> str:
@@ -250,13 +256,17 @@ def check_host_calls(contracts: dict[str, dict[str, Any]], root: Path = ROOT) ->
             continue
         rel = path.relative_to(root)
         text = path.read_text(encoding="utf-8")
-        for mm in CALL_RE.finditer(text):
+        sites = [(mm, STRICT_CALL_RE, "CallAsync must be CallAsync(ModuleNames.X, XTools.Y, …) — no string tool names")
+                 for mm in CALL_RE.finditer(text)]
+        sites += [(mm, STRICT_REGISTER_RE, "Tools.Register must be Tools.Register(ModuleNames.X, XTools.Y, …)")
+                  for mm in REGISTER_RE.finditer(text)]
+        for mm, strict_re, message in sites:
             line = text.count("\n", 0, mm.start()) + 1
             if path.name in HOST_CALL_EXEMPT:
                 continue
-            strict = STRICT_CALL_RE.match(text, mm.start())
+            strict = strict_re.match(text, mm.start())
             if not strict:
-                errors.append(f"{rel}:{line}: CallAsync must be CallAsync(ModuleNames.X, XTools.Y, …) — no string tool names")
+                errors.append(f"{rel}:{line}: {message}")
                 continue
             module_const, tools_class, tool_const = strict.groups()
             if module_const != tools_class:
@@ -309,12 +319,17 @@ FAKE_TOOL_RE = re.compile(r"@mcp\.tool\((?:name\s*=\s*[\"']([^\"']+)[\"'])?\)\s*
 
 
 def check_fake_brain(contracts: dict[str, dict[str, Any]], root: Path = ROOT) -> list[str]:
-    path = root / "host/tests/VoiceAssistant.Core.Tests/fixtures/fake_brain.py"
-    if not path.exists():
-        return []
-    names = {a or b for a, b in FAKE_TOOL_RE.findall(path.read_text(encoding="utf-8"))}
-    bad = names - implemented(contracts["brain"]) - TEST_ONLY_FAKE_TOOLS
-    return [f"{path.relative_to(root)}: tools not in brain contract: {sorted(bad)}"] if bad else []
+    """Host test fakes (fixtures/fake_<module>.py) may only expose implemented tools of their module's contract."""
+    errors = []
+    for module, file in FAKE_MODULES.items():
+        path = root / "host/tests/VoiceAssistant.Core.Tests/fixtures" / file
+        if not path.exists() or module not in contracts:
+            continue
+        names = {a or b for a, b in FAKE_TOOL_RE.findall(path.read_text(encoding="utf-8"))}
+        bad = names - implemented(contracts[module]) - TEST_ONLY_FAKE_TOOLS
+        if bad:
+            errors.append(f"{path.relative_to(root)}: tools not in {module} contract: {sorted(bad)}")
+    return errors
 
 
 # ---------------------------------------------------------------- generation

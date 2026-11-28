@@ -93,6 +93,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AddLine(new ChatLine("system", e, DateTimeOffset.Now));
         });
         pipeline.TimerFired += t => Dispatcher.UIThread.Post(() => OnTimerFired(t));
+        // No microphone / voice packages / models (permanent): the wake loop stops, the mic goes off = text mode.
+        // The reason is already in the chat via ErrorOccurred; the owner can switch the mic on again later.
+        pipeline.VoiceInputUnavailable += _ => Dispatcher.UIThread.Post(() => MicEnabled = false);
         modules.StatusChanged += s => Dispatcher.UIThread.Post(() => OnModuleStatus(s));
         modules.Log += (m, line) => Debug.WriteLine($"[{m}] {line}");
         // notifications/voice/tts_fallback (contract int/contracts-voice-tts 06e6541): {from,to,reason,message}, reason =
@@ -274,7 +277,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else StopWakeLoop();
     }
 
-    partial void OnSpeakRepliesChanged(bool value) => _pipeline.Options.SpeakReplies = value;
+    partial void OnSpeakRepliesChanged(bool value)
+    {
+        _pipeline.Options.SpeakReplies = value;
+        if (value) _pipeline.ResetVoiceOutput(); // re-enabling = "try TTS again" after fixing the setup
+    }
 
     private void RaiseStateTexts()
     {
@@ -502,7 +509,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task StopSpeakingAsync()
     {
-        try { await _pipeline.StopSpeakingAsync(); }
+        try { await _pipeline.CancelTurnAsync(); } // cancel brain.complete + speak.stop; listening stays on
         catch (Exception ex) { LastError = ex.Message; }
     }
 

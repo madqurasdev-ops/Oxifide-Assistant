@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using VoiceAssistant.Core.Diagnostics;
 using VoiceAssistant.Core.Modules;
 using VoiceAssistant.Core.Pipeline;
 using VoiceAssistant.Host.Services;
@@ -25,26 +26,59 @@ public partial class App : Application
     private NativeMenuItem? _trayMic;
     private WindowIcon? _iconOn;
     private WindowIcon? _iconMuted;
+    private HostLog? _log;
+    private FileSystemWatcher? _envWatcher;
+    private CancellationTokenSource? _envDebounce;
+    private string? _envPath;
+    private ConcurrentDictionary<string, string>? _env;
+    private ModuleSettingsApplier? _applier;
+    private int _shutdown;
+
+    /// <summary>Program.Main calls <see cref="Shutdown"/> after the UI loop ends (any exit path), so no module outlives the host.</summary>
+    public static App? Instance { get; private set; }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Instance = this;
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var registry = ModuleRegistry.Load(ModuleRegistry.FindConfigPath());
             // .env lives in the repo root (one level above host/modules.json). Thread-safe: settings change it at runtime.
-            var env = new ConcurrentDictionary<string, string>(DotEnv.Load(Path.Combine(registry.BaseDirectory, "..", ".env")));
+            _envPath = Path.GetFullPath(Path.Combine(registry.BaseDirectory, "..", ".env"));
+            var env = new ConcurrentDictionary<string, string>(DotEnv.Load(_envPath));
+            _env = env;
+            try
+            {
+                _log = new HostLog(HostLog.DefaultDirectory(env));
+                _log.RedactValues(env.Values);
+                _log.Write("host", $"start {typeof(App).Assembly.GetName().Version} pid={Environment.ProcessId} " +
+                                   $"modules={registry.BaseDirectory} env={(File.Exists(_envPath) ? _envPath : "нет .env")}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"host log unavailable: {ex.Message}");
+            }
             var store = new SettingsStore(SettingsStore.DefaultPath());
             var settings = store.Load(env);
             var keys = BrainStatusService.FromEnv(env);
             var provider = SettingsViewModel.EffectiveProvider(settings.BrainProvider, keys);
             var applier = new ModuleSettingsApplier(env);
+            _applier = applier;
             applier.Apply(settings, provider); // before any module starts
             env[EnvKeys.BrainProviderOrder] = settings.ToModuleEnv(provider)[EnvKeys.BrainProviderOrder];
 
+            // The same (mutable) dictionary: settings write into it and modules read it at their next start.
             _modules = new ModuleManager(registry, env);
+            _modules.Log += (m, line) => _log?.Write(m, line);
+            _modules.StatusChanged += s =>
+            {
+                if (s.State is ModuleState.Crashed) _log?.Write(s.Name, $"state={s.State} error={s.LastError}");
+            };
             var pipeline = new AssistantPipeline(_modules);
+            pipeline.ErrorOccurred += e => _log?.Write("pipeline", e);
+            pipeline.Diagnostic += e => _log?.Write("pipeline", e);
             var keyStore = new EnvFileKeyStore(Path.Combine(registry.BaseDirectory, "..", ".env"), env);
             var settingsVm = new SettingsViewModel(store, settings, new McpMemoryActions(_modules), keys, keyStore);
             _vm = new MainViewModel(_modules, pipeline, settingsVm, new BrainStatusService(_modules, env), applier,
@@ -68,7 +102,8 @@ public partial class App : Application
             }
 
             CreateTray();
-            desktop.ShutdownRequested += async (_, _) => await ShutdownAsync();
+            desktop.ShutdownRequested += (_, _) => Shutdown();
+            WatchEnv();
             _ = _modules.StartAutostartAsync();
         }
         base.OnFrameworkInitializationCompleted();
@@ -161,16 +196,73 @@ public partial class App : Application
         else ShowWindow();
     }
 
-    private async Task ShutdownAsync()
+    // ---- .env hot reload: the owner pastes an API key while the app runs ------------------------------
+
+    private void WatchEnv()
     {
-        _vm?.Dispose();
-        if (_tray != null) _tray.IsVisible = false;
-        if (_modules != null) await _modules.DisposeAsync();
+        if (_envPath == null) return;
+        try
+        {
+            _envWatcher = new FileSystemWatcher(Path.GetDirectoryName(_envPath)!, Path.GetFileName(_envPath))
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+                EnableRaisingEvents = true,
+            };
+            FileSystemEventHandler h = (_, _) => ScheduleEnvReload();
+            _envWatcher.Changed += h;
+            _envWatcher.Created += h;
+            _envWatcher.Renamed += (_, _) => ScheduleEnvReload();
+        }
+        catch (Exception ex)
+        {
+            _log?.Write("host", $".env watcher unavailable: {ex.Message}");
+        }
     }
 
-    private async void OnTrayExit(object? sender, EventArgs e)
+    private void ScheduleEnvReload()
     {
-        await ShutdownAsync();
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref _envDebounce, cts)?.Cancel(); // editors save in several writes: debounce
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), cts.Token);
+                if (_modules == null || _envPath == null || _env == null) return;
+                var file = DotEnv.Load(_envPath);
+                _log?.RedactValues(file.Values);
+                // Keys owned by the Settings tab stay as the UI set them; everything else follows the file.
+                var changed = new List<string>();
+                foreach (var (k, v) in file)
+                {
+                    if (ModuleSettingsApplier.IsSettingsKey(k)) continue;
+                    if (_env.TryGetValue(k, out var old) && old == v) continue;
+                    _env[k] = v;
+                    changed.Add(k);
+                }
+                var restarted = await _modules.RestartForChangedKeysAsync(changed);
+                if (restarted.Count > 0) _log?.Write("host", $".env reloaded, restarted: {string.Join(", ", restarted)}");
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log?.Write("host", $".env reload failed: {ex.Message}"); }
+        });
+    }
+
+    /// <summary>Idempotent: stop listening/TTS, stop every module (stdin close → wait → kill tree), flush the log.</summary>
+    public void Shutdown()
+    {
+        if (Interlocked.Exchange(ref _shutdown, 1) == 1) return;
+        _log?.Write("host", "shutdown");
+        _envWatcher?.Dispose();
+        _vm?.Dispose();
+        if (_tray != null) _tray.IsVisible = false;
+        _modules?.Shutdown(TimeSpan.FromSeconds(8));
+        _log?.Dispose();
+    }
+
+    private void OnTrayExit(object? sender, EventArgs e)
+    {
+        Shutdown();
         (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 }

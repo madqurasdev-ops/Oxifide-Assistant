@@ -25,6 +25,15 @@ public sealed class ModuleDefinition
 public sealed class ModuleRegistry
 {
     public int IdleCheckIntervalSeconds { get; init; } = 5;
+    /// <summary>ARCHITECTURE §5.2: MCP ping of every running module this often; 0 = off.</summary>
+    public int HealthCheckIntervalSeconds { get; init; } = 10;
+    public int HealthCheckTimeoutSeconds { get; init; } = 5;
+    /// <summary>Consecutive failed pings before the module is killed (and restarted if it must stay up).</summary>
+    public int HealthFailuresBeforeRestart { get; init; } = 3;
+    /// <summary>§5.2 restart policy: backoff 1 s, 2 s, 4 s … capped; at most MaxRestarts within RestartWindowSeconds.</summary>
+    public int RestartBackoffMaxSeconds { get; init; } = 30;
+    public int MaxRestarts { get; init; } = 3;
+    public int RestartWindowSeconds { get; init; } = 300;
     public List<ModuleDefinition> Modules { get; init; } = [];
 
     /// <summary>Directory of modules.json; relative paths are resolved against it.</summary>

@@ -57,6 +57,20 @@ def test_host_scan_detects_wrong_module_and_literal(tmp_path):
     assert len(errs) == 3, errs
 
 
+def test_host_scan_checks_tool_bridge_registrations(tmp_path):
+    """Function-calling tools are registered with generated constants, like CallAsync."""
+    root = tmp_path
+    shutil.copytree(cl.ROOT / "docs", root / "docs")
+    src = root / "host" / "src" / "X"
+    src.mkdir(parents=True)
+    (src / "Tools.cs").write_text(
+        'pipeline.Tools.Register(ModuleNames.Memory, MemoryTools.Remember, "ok");\n'
+        'pipeline.Tools.Register(ModuleNames.Memory, "remember", "literal");\n'
+        'pipeline.Tools.Register(ModuleNames.Brain, MemoryTools.Remember, "wrong module");\n', encoding="utf-8")
+    errs = cl.check_host_calls(cl.load_all(), root)
+    assert len(errs) == 2, errs
+
+
 def test_new_module_is_discovered_from_its_contract_file(tmp_path):
     """Adding e.g. modules/music = drop shared/contracts/music.json (+ host/modules.json entry)."""
     shutil.copytree(cl.ROOT / "shared", tmp_path / "shared")

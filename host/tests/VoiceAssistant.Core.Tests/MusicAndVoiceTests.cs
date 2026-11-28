@@ -1,0 +1,123 @@
+using System.Text.Json;
+using VoiceAssistant.Core.Contracts;
+using VoiceAssistant.Core.Modules;
+using VoiceAssistant.Core.Pipeline;
+using Xunit;
+
+namespace VoiceAssistant.Core.Tests;
+
+/// <summary>Brain + Voice + Music supervised together (fakes): on-demand start, idle unload, music ducking around speech,
+/// VA_TTS_ENGINE / VA_VOICE_REF from .env reaching the Voice process.</summary>
+public sealed class MusicAndVoiceTests : IAsyncLifetime
+{
+    private readonly TestModules _t = new();
+    private ModuleManager? _mm;
+
+    public Task InitializeAsync()
+    {
+        TestModules.RequireVenvs(ModuleNames.Personality);
+        return Task.CompletedTask;
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_mm != null) await _mm.DisposeAsync();
+        _t.Dispose();
+    }
+
+    private ModuleManager Create(ModuleRegistry registry, IReadOnlyDictionary<string, string>? env = null) =>
+        _mm = new ModuleManager(registry, env);
+
+    private ModuleStatus Status(string module) => _mm!.GetStatuses().Single(s => s.Name == module);
+
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+
+    [Fact]
+    public async Task Brain_voice_and_music_start_on_demand_and_are_unloaded_when_idle()
+    {
+        var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Brain, idle: 2), _t.Fake(ModuleNames.Voice, idle: 2),
+            _t.Fake(ModuleNames.Music, idle: 2)));
+        Assert.All(mm.GetStatuses(), s => Assert.Equal(ModuleState.Stopped, s.State));
+
+        await mm.CallAsync(ModuleNames.Brain, BrainTools.Complete, new { messages = new[] { new ChatMessage("user", "x") } }, Timeout);
+        Assert.Equal(ModuleState.Running, Status(ModuleNames.Brain).State);
+        Assert.Equal(ModuleState.Stopped, Status(ModuleNames.Voice).State); // only the called module starts
+        Assert.Equal(ModuleState.Stopped, Status(ModuleNames.Music).State);
+        await mm.CallAsync(ModuleNames.Voice, VoiceTools.ModelsPreload, new { components = new[] { "tts" } }, Timeout);
+        await mm.CallAsync(ModuleNames.Music, MusicTools.NowPlaying, null, Timeout);
+        Assert.All([ModuleNames.Brain, ModuleNames.Voice, ModuleNames.Music], m => Assert.Equal(ModuleState.Running, Status(m).State));
+        var pids = new[] { ModuleNames.Brain, ModuleNames.Voice, ModuleNames.Music }.Select(m => Status(m).ProcessId!.Value).ToList();
+
+        await TestModules.WaitUntil(() => mm.GetStatuses().All(s => s.State == ModuleState.Stopped), 15, "idle unload of all three");
+        Assert.All(pids, p => Assert.False(TestModules.ProcessAlive(p)));
+
+        await mm.CallAsync(ModuleNames.Music, MusicTools.NowPlaying, null, Timeout); // comes back on demand
+        Assert.Equal(ModuleState.Running, Status(ModuleNames.Music).State);
+    }
+
+    [Fact]
+    public async Task Playing_music_is_paused_while_the_assistant_speaks_and_resumed_after()
+    {
+        var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Voice), _t.Fake(ModuleNames.Music,
+            env: new() { ["FAKE_MUSIC_PLAYING"] = "1" })));
+        var pipeline = new AssistantPipeline(mm);
+
+        // Music module not running (nobody asked for music): speaking must not start it.
+        await pipeline.SpeakAsync("раз");
+        Assert.Equal(ModuleState.Stopped, Status(ModuleNames.Music).State);
+        Assert.DoesNotContain(_t.VoiceCalls(), l => l.Contains("music."));
+
+        await mm.CallAsync(ModuleNames.Music, MusicTools.Play, new { }, Timeout); // the user started music through the assistant
+        await pipeline.SpeakAsync("два");
+        var calls = _t.VoiceCalls().SkipWhile(l => !l.Contains("music.play")).Skip(1).ToList();
+        string[] expected = ["music.now_playing", "music.pause", "\"speak\"", "music.play"];
+        Assert.Equal(expected, calls.Select(l => expected.First(l.Contains)).ToArray());
+
+        // Already paused by the user → nothing to pause or resume.
+        await mm.CallAsync(ModuleNames.Music, MusicTools.Pause, null, Timeout);
+        var before = _t.VoiceCalls().Count;
+        await pipeline.SpeakAsync("три");
+        var after = _t.VoiceCalls().Skip(before).ToList();
+        Assert.DoesNotContain(after, l => l.Contains("music.pause") || l.Contains("music.play"));
+        Assert.Contains(after, l => l.Contains("\"speak\""));
+    }
+
+    [Fact]
+    public async Task Ducking_can_be_disabled()
+    {
+        var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Voice), _t.Fake(ModuleNames.Music,
+            env: new() { ["FAKE_MUSIC_PLAYING"] = "1" })));
+        var pipeline = new AssistantPipeline(mm, new PipelineOptions { DuckMusic = false });
+        await mm.CallAsync(ModuleNames.Music, MusicTools.NowPlaying, null, Timeout);
+        await pipeline.SpeakAsync("тихо");
+        Assert.DoesNotContain(_t.VoiceCalls(), l => l.Contains("music.pause"));
+    }
+
+    [Fact]
+    public async Task Tts_engine_and_voice_reference_from_dotenv_reach_only_the_voice_module()
+    {
+        var env = new Dictionary<string, string> { ["VA_TTS_ENGINE"] = "xtts-v2", ["VA_VOICE_REF"] = "/home/u/voices" };
+        var mm = Create(TestModules.Registry(_t.Fake(ModuleNames.Brain), _t.Fake(ModuleNames.Voice)), env);
+        async Task<string?> Voice(string name) => (await mm.CallAsync<JsonElement>(ModuleNames.Voice, "env", new { name }, Timeout))
+            .GetProperty("value").GetString();
+        Assert.Equal("xtts-v2", await Voice("VA_TTS_ENGINE"));
+        Assert.Equal("/home/u/voices", await Voice("VA_VOICE_REF"));
+
+        // The owner edits .env while the app runs: Voice restarts with the new engine, Brain is untouched.
+        await mm.CallAsync(ModuleNames.Brain, BrainTools.Health, null, Timeout);
+        var brainPid = Status(ModuleNames.Brain).ProcessId;
+        var restarted = await mm.UpdateEnvironmentAsync(new Dictionary<string, string>
+            { ["VA_TTS_ENGINE"] = "silero", ["VA_VOICE_REF"] = "/home/u/voices" });
+        Assert.Equal([ModuleNames.Voice], restarted);
+        Assert.Equal("silero", await Voice("VA_TTS_ENGINE"));
+        Assert.Equal(brainPid, Status(ModuleNames.Brain).ProcessId);
+    }
+
+    [Theory]
+    [InlineData("VA_TTS_ENGINE", "voice")]
+    [InlineData("VA_VOICE_REF", "voice")]
+    [InlineData("VA_MUSIC_BACKEND", "music")]
+    [InlineData("GEMINI_API_KEY", "brain")]
+    public void Env_keys_map_to_the_module_that_reads_them(string key, string module) =>
+        Assert.Equal(module, ModuleManager.ModuleForEnvKey(key));
+}

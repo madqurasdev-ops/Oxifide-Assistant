@@ -18,6 +18,9 @@ public sealed class ModuleSettingsApplier(IDictionary<string, string> moduleEnv)
         [EnvKeys.MusicSource] = "music",
     };
 
+    /// <summary>Keys written by the Settings tab (a .env reload must not override them).</summary>
+    public static bool IsSettingsKey(string key) => KeyOwners.ContainsKey(key) || key == EnvKeys.BrainProviderOrder;
+
     /// <summary>Writes the env (BRAIN_PROVIDER_ORDER is left to <see cref="IBrainStatus"/>); returns modules whose env changed.</summary>
     public IReadOnlySet<string> Apply(HostSettings settings, string effectiveProvider)
     {
