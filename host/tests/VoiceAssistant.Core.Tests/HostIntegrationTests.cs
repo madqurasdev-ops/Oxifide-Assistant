@@ -102,10 +102,12 @@ public sealed class HostIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Registry_file_lists_exactly_the_contract_modules()
+    public void Registry_file_lists_the_contract_modules_and_optional_secondary_processes()
     {
         var registry = ModuleRegistry.Load(Path.Combine(RepoRoot, "host", "modules.json"));
-        Assert.Equal(ModuleNames.All.OrderBy(x => x), registry.Modules.Select(m => m.Name).OrderBy(x => x));
+        var names = registry.Modules.Select(m => m.Name).ToHashSet();
+        Assert.True(ModuleNames.All.All(names.Contains), "modules.json must list every contract module");
+        Assert.Empty(names.Except(ModuleNames.All).Except(["voice-wake"]));
     }
 
     [Fact]

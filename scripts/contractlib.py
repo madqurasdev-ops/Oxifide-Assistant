@@ -234,6 +234,7 @@ def app_tools(app: Any) -> list[tuple[str, dict[str, Any]]]:
 # ---------------------------------------------------------------- code scans (host + modules)
 CALL_RE = re.compile(r"\bCallAsync\s*(?:<[^()]*?>)?\s*\(")
 STRICT_CALL_RE = re.compile(r"\bCallAsync\s*(?:<[^()]*?>)?\s*\(\s*ModuleNames\.(\w+)\s*,\s*(\w+)Tools\.(\w+)")
+WAKE_CALL_RE = re.compile(r"\bCallAsync\s*(?:<[^()]*?>)?\s*\(\s*WakeModule\.Name\s*,\s*WakeModule\.(\w+)")
 EVENT_REF_RE = re.compile(r"\b(\w+)Events\.(\w+)")
 # CallAsync definitions / delegation. ToolBridge.cs executes tools registered elsewhere; its registration sites
 # (Tools.Register(ModuleNames.X, XTools.Y, …)) are checked like CallAsync below.
@@ -264,6 +265,12 @@ def check_host_calls(contracts: dict[str, dict[str, Any]], root: Path = ROOT) ->
             line = text.count("\n", 0, mm.start()) + 1
             if path.name in HOST_CALL_EXEMPT:
                 continue
+            if strict_re is STRICT_CALL_RE:
+                wake = WAKE_CALL_RE.match(text, mm.start())
+                if wake:
+                    errors.extend(f"{rel}:{line}: {e}" for e in
+                                  check_wake_const(wake.group(1), contracts, root))
+                    continue
             strict = strict_re.match(text, mm.start())
             if not strict:
                 errors.append(f"{rel}:{line}: {message}")
@@ -284,13 +291,53 @@ def check_host_calls(contracts: dict[str, dict[str, Any]], root: Path = ROOT) ->
     return errors
 
 
+def secondary_processes(contracts: dict[str, dict[str, Any]] | None = None) -> set[str]:
+    """Process names listed in contracts besides the module itself (e.g. voice-wake beside voice)."""
+    names: set[str] = set()
+    for module, c in (contracts or load_all()).items():
+        for p in c.get("processes") or []:
+            if p and p != module:
+                names.add(p)
+    return names
+
+
+def check_wake_const(const: str, contracts: dict[str, dict[str, Any]], root: Path = ROOT) -> list[str]:
+    """WakeModule.X must be a const string whose value is a voice-wake tool (planned or implemented)."""
+    pat = re.compile(rf'const\s+string\s+{re.escape(const)}\s*=\s*"([^"]+)"')
+    tool = None
+    for path in (root / "host" / "src").rglob("*.cs"):
+        if path.name.endswith(".g.cs"):
+            continue
+        m = pat.search(path.read_text(encoding="utf-8"))
+        if m:
+            tool = m.group(1)
+            break
+    if tool is None:
+        return [f"WakeModule.{const} constant not found under host/src"]
+    voice = contracts.get("voice") or {}
+    tools = voice.get("tools") or {}
+    if tool not in tools:
+        return [f"WakeModule.{const} = {tool!r} is not a tool of voice.json"]
+    if tools[tool].get("process") != "voice-wake":
+        return [f"WakeModule.{const} = {tool!r} is not a voice-wake process tool"]
+    return []
+
+
 def check_module_registry(root: Path = ROOT) -> list[str]:
     raw = (root / "host" / "modules.json").read_text(encoding="utf-8")
     raw = re.sub(r"^\s*//.*$", "", raw, flags=re.M)
     names = {m["name"] for m in json.loads(raw)["modules"]}
+    allowed = set(MODULES) | secondary_processes()
     errors = []
-    if names != set(MODULES):
-        errors.append(f"host/modules.json modules {sorted(names)} != contract modules {sorted(MODULES)}")
+    missing = set(MODULES) - names
+    extra = names - allowed
+    if missing or extra:
+        errors.append(
+            f"host/modules.json modules {sorted(names)} must cover contract modules {sorted(MODULES)}"
+            f" (secondary processes allowed: {sorted(allowed - set(MODULES))})"
+            + (f"; missing {sorted(missing)}" if missing else "")
+            + (f"; unknown {sorted(extra)}" if extra else "")
+        )
     return errors
 
 

@@ -1,5 +1,6 @@
 """Negative tests: the contract checker must catch divergences (stdlib + pytest only)."""
 import copy
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -87,3 +88,17 @@ def test_new_module_is_discovered_from_its_contract_file(tmp_path):
     assert 'public const string Play = "play";' in cl.csharp(contracts, cl.load_common())
     music["tools"]["play"]["origin"] = "§7"
     assert any("not described in ARCHITECTURE" in e for e in cl.check_architecture(contracts))
+
+
+def test_secondary_process_is_allowed_in_the_registry(tmp_path):
+    """voice-wake is a process of voice.json, not a new contract module — the registry may list it."""
+    def write(names):
+        (tmp_path / "host").mkdir(exist_ok=True)
+        (tmp_path / "host" / "modules.json").write_text(
+            json.dumps({"modules": [{"name": n, "command": ["x"]} for n in names]}), encoding="utf-8")
+
+    write(list(cl.MODULES) + ["voice-wake"])
+    assert cl.check_module_registry(tmp_path) == []
+    write(list(cl.MODULES) + ["unknown-wake"])
+    errs = cl.check_module_registry(tmp_path)
+    assert any("unknown-wake" in e for e in errs), errs
