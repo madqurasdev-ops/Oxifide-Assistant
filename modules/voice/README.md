@@ -1,6 +1,6 @@
 # Voice (va-voice)
 
-Локальный голос: wake-word **openWakeWord**, VAD **webrtcvad** (или energy), STT **faster-whisper** (int8),
+Локальный голос: wake-word **«Артём»** (Vosk small-ru; sherpa-onnx / openWakeWord — опции), VAD **webrtcvad** (или energy), STT **faster-whisper** (int8),
 TTS **Piper**. Все тяжёлые пакеты — extras и ленивые импорты; без них сервер стартует, а tool вернёт ошибку
 с подсказкой `pip install 'va-voice[stt]'` и т.п. STT/TTS выгружаются после `unload_after_s` простоя.
 
@@ -33,7 +33,22 @@ Linux: нужен системный PortAudio (`libportaudio2`) для `soundde
 | `models.preload` / `models.unload` *(ext)* | `components?[wake, vad, stt, tts]` | как `models.status` |
 | `speak.to_file` *(ext)* | `text`, `path` | `{path, duration_s}` |
 
-`wake.set_enabled` / `wake.set_phrase` / `wake.status` — planned (отдельный процесс voice-wake, задача Основного кодера).
+`wake.set_enabled` / `wake.set_phrase` / `wake.status` — процесс **voice-wake** (`python -m va_voice.wake_server`,
+stdlib-MCP без `mcp`/pydantic/numpy/torch). В контракте v1.0 они ещё `planned`: процесс готов и покрыт тестами
+(`tests/test_wake_server.py` сверяет его tools с `voice.json`, process `voice-wake`), подключение к хосту — после
+перевода в `implemented` (точный фрагмент — `docs/WAKE-ARTEM.md`). До этого always-on wake работает в основном процессе
+через `listen.start(followup=false)` тем же движком.
+
+## Wake-word «Артём» (кратко, подробно — `docs/WAKE-ARTEM.md`)
+- По умолчанию **Vosk small-ru** в режиме грамматики `["артём", <слова-заполнители>, "[unk]"]`, порог — confidence
+  слова (`[wake].threshold`, 0.8). Модель вне репозитория: `python tools/download_wake_model.py vosk`
+  (sha256-проверка) → `$VA_MODELS_DIR/vosk-model-small-ru-0.22`; extra `.[wake]`.
+- Альтернатива: `engine = "sherpa"` (sherpa-onnx KWS, ~130 МБ RSS против ~220 МБ у Vosk), extra `.[wake-sherpa]`,
+  `download_wake_model.py sherpa`. openWakeWord — extra `.[wake-oww]`.
+- voice-wake после «Артём» пишет команду до тишины в `$VA_VOICE_UTTERANCE_DIR` (по умолчанию `<tmp>/va-voice-utterances`)
+  и шлёт `voice/wake {ts, phrase, score, utterance_id}` → `voice/vad {state: "silence", utterance_id, duration_s}`
+  (`duration_s = 0` — ничего не сказали); хост зовёт `transcribe(utterance_id)` у основного процесса и затем снова
+  `wake.set_enabled(true)` (one-shot: свой же TTS не будит ассистента). Env: `VA_WAKE_ENGINE`, `VA_WAKE_MODEL`.
 
 События (`notifications/message`, `data` = JSON `{"event": …}`; имена = §7 без префикса `notifications/`):
 `voice/wake {ts, phrase, score}`, `voice/vad {state: speech|silence, utterance_id}`,

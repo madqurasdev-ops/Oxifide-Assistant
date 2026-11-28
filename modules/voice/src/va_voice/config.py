@@ -18,11 +18,57 @@ class AudioSettings:
     output_device: str | int | None = None
 
 
+WAKE_ENGINES = ("vosk", "sherpa", "openwakeword")
+DEFAULT_THRESHOLDS = {"vosk": 0.8, "sherpa": 0.25, "openwakeword": 0.5}
+
+
 @dataclass
 class WakeSettings:
-    models: list[str] = field(default_factory=lambda: ["hey_jarvis"])
-    threshold: float = 0.5
+    """Always-on wake word «Артём» (separate light process `python -m va_voice.wake_server`).
+
+    Engines: vosk (v1 default: vosk-model-small-ru grammar mode) | sherpa (sherpa-onnx KWS, lighter, path to a
+    fine-tuned model in v2) | openwakeword (optional; ~145 MB on import). Env overrides: VA_WAKE_ENGINE, VA_WAKE_MODEL.
+    """
+
+    engine: str = "vosk"
+    keywords: list[str] = field(default_factory=lambda: ["артём"])  # "артем" is not in small-ru vocab (ignored)
+    threshold: float | None = None  # vosk: word confidence 0..1 (0.8) | sherpa: keywords_threshold (0.25) | oww (0.5)
+    enabled_on_start: bool = True  # start listening as soon as the process is up
+    capture_followup: bool = True  # record the command after the wake word and hand it to the host as a WAV
+    followup_timeout_s: float = 5.0  # wait this long for the command to start after the wake word
+    # --- vosk ---
+    vosk_model: str = "vosk-model-small-ru-0.22"  # dir in models dir (tools/download_wake_model.py)
+    vosk_garbage: str = "builtin"  # builtin | none | path to a words file (grammar filler against false alarms)
+    # Latency: do not wait for Vosk's end-of-utterance silence. When the partial result has contained a keyword for this
+    # long (ms of audio) the recognizer is finalized early and the keyword's own per-word confidence is checked against
+    # `threshold` as usual. 0 = off (decide on final results only; ~1 s later).
+    partial_confirm_ms: int = 160
+    # --- sherpa-onnx KWS ---
+    sherpa_model: str = "kws/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16"
+    keywords_file: str = ""  # optional ready sherpa-format keywords file (else tokenized with bpe.model)
+    boost: float = 1.0  # sherpa keywords_score
+    num_threads: int = 1
+    # --- openWakeWord ---
+    models: list[str] = field(default_factory=list)  # pretrained names or .onnx/.tflite paths
     inference_framework: str = "onnx"
+
+    def __post_init__(self) -> None:
+        if self.engine not in WAKE_ENGINES:
+            raise ValueError(f"wake.engine must be one of {list(WAKE_ENGINES)}, got {self.engine!r}")
+        if self.threshold is None:
+            self.threshold = DEFAULT_THRESHOLDS[self.engine]
+
+    @property
+    def phrase(self) -> str:
+        return ", ".join(self.labels)
+
+    @property
+    def labels(self) -> list[str]:
+        return list(self.models) if self.engine == "openwakeword" else list(self.keywords)
+
+    @property
+    def model(self) -> str:
+        return {"vosk": self.vosk_model, "sherpa": self.sherpa_model}.get(self.engine, ", ".join(self.models))
 
 
 @dataclass

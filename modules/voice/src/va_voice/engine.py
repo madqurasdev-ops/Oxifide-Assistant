@@ -113,7 +113,8 @@ class VoiceEngine:
             "activity": self.activity,
             "loaded": {**{n: c.loaded for n, c in self.components.items()}, "vad": self._vad is not None},
             "audio_backend": self.cfg.audio.backend,
-            "wake_models": self.cfg.wake.models,
+            "wake_engine": self.cfg.wake.engine,
+            "wake_models": self.cfg.wake.labels,
             "stt_model": self.cfg.stt.model,
             "stt": self.stt.info() if hasattr(self.stt, "info") else None,
             "tts_model": self.cfg.tts.model,
@@ -187,6 +188,9 @@ class VoiceEngine:
     def transcribe_utterance(self, utterance_id: str, language: str | None = None) -> dict[str, Any]:
         """Re-run STT on a recorded utterance kept in RAM (raw PCM never crosses MCP)."""
         audio = self._utterances.get(utterance_id)
+        if audio is None:  # recorded by the voice-wake process after «Артём» (hand-off file, see utterances.py)
+            from .utterances import load_utterance
+            audio = load_utterance(utterance_id)
         if audio is None:
             raise KeyError(f"Unknown or expired utterance_id: {utterance_id}")
         return {"utterance_id": utterance_id, **self.stt.transcribe(audio, language)}
