@@ -31,7 +31,7 @@ scripts/test_all.sh             # pytest модулей + проверка ко�
 dotnet run --project host/src/VoiceAssistant.Host
 ```
 
-- Python: **3.11 для всех модулей** (`requires-python = ">=3.11,<3.12"`; openWakeWord тянет `tflite-runtime`, для Linux нет колёс под 3.12+). .NET 8 (`net8.0`).
+- Python: **3.11 для всех модулей** (`requires-python = ">=3.11,<3.12"`; openWakeWord тянет `tflite-runtime`, для Linux нет колёс под 3.12+). .NET 8 (`net8.0`, SDK 8.0.x закреплён в `global.json`, rollForward latestFeature).
 - Модели голоса не входят в репо. Whisper скачивается сам при первом STT; Piper-голос (`*.onnx` + `*.onnx.json`)
   положить в `$VA_MODELS_DIR` (по умолчанию `~/.local/share/voice-assistant/models`,
   на Windows `%LOCALAPPDATA%\VoiceAssistant\models`). Пред-обученные wake-модели openWakeWord качаются при первом запуске.

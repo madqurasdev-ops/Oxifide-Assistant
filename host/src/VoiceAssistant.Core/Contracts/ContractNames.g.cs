@@ -16,7 +16,8 @@ public static class ModuleNames
     public const string Personality = "personality";
     public const string Brain = "brain";
     public const string Memory = "memory";
-    public static readonly string[] All = [Voice, Personality, Brain, Memory];
+    public const string Music = "music";
+    public static readonly string[] All = [Voice, Personality, Brain, Memory, Music];
 }
 
 public static class ServerNames
@@ -25,6 +26,7 @@ public static class ServerNames
     public const string Personality = "va-personality";
     public const string Brain = "va-brain";
     public const string Memory = "va-memory";
+    public const string Music = "va-music";
 }
 
 public static class VoiceTools
@@ -89,4 +91,16 @@ public static class MemoryTools
     public const string SummarizeNow = "summarize_now";
     public const string UpsertSummary = "upsert_summary";
     public static readonly string[] All = [Forget, GetProfile, GetSession, Health, Ingest, Remember, Search, Stats, StoreEmbeddings, SummarizeNow, UpsertSummary];
+}
+
+public static class MusicTools
+{
+    public const string Health = "health";
+    public const string Next = "next";
+    public const string NowPlaying = "now_playing";
+    public const string Pause = "pause";
+    public const string Play = "play";
+    public const string Prev = "prev";
+    public const string Search = "search";
+    public static readonly string[] All = [Health, Next, NowPlaying, Pause, Play, Prev, Search];
 }

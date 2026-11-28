@@ -16,7 +16,7 @@
 - Монорепо на GitHub: **`Oxifide-Assistant`**. Хост и каждый модуль в своей папке.
 - Секреты (ключи NVIDIA / Gemini / OpenRouter) и пользовательские голосовые материалы — только локально, не в репозитории (см. §4.2–4.4).
 - В простое: **< 200 МБ RAM**. Локальные модели — как у Capri (см. §2); клонирующий TTS тяжёлый и живёт только на время реплики.
-- Стек: Avalonia (C# / .NET) + Python, точечно Rust.
+- Стек: Avalonia (C# / .NET 8) + Python 3.11, точечно Rust.
 
 ---
 
@@ -142,7 +142,7 @@ Mainframe — домашняя панель настроек и сервисов
 
 ### 3.1. Официальные MCP SDK
 
-**Python (модули-серверы):** официальный пакет [`mcp`](https://github.com/modelcontextprotocol/python-sdk), документация [py.sdk.modelcontextprotocol.io](https://py.sdk.modelcontextprotocol.io/). Python 3.11+. Установка: `uv add "mcp[cli]"` / `pip install "mcp[cli]"`. Транспорты: **stdio**, **Streamable HTTP**, устаревший SSE. Сервер: `MCPServer` + декораторы `@mcp.tool()` / `@mcp.resource()`.
+**Python (модули-серверы):** официальный пакет [`mcp`](https://github.com/modelcontextprotocol/python-sdk), документация [py.sdk.modelcontextprotocol.io](https://py.sdk.modelcontextprotocol.io/). Python 3.11. Установка: `uv add "mcp[cli]"` / `pip install "mcp[cli]"`. Транспорты: **stdio**, **Streamable HTTP**, устаревший SSE. Сервер: `MCPServer` + декораторы `@mcp.tool()` / `@mcp.resource()`.
 
 **C# / .NET (хост-клиент):** официальный SDK [modelcontextprotocol/csharp-sdk](https://github.com/modelcontextprotocol/csharp-sdk), доки [csharp.sdk.modelcontextprotocol.io](https://csharp.sdk.modelcontextprotocol.io/), NuGet:
 
@@ -288,8 +288,8 @@ API-ключи **NVIDIA**, **Gemini**, **OpenRouter**:
 
 Скелет: `.github/workflows/ci.yml`. Два джоба на `push` и `pull_request` в основную ветку:
 
-1. **host** (Ubuntu, опционально matrix под Windows позже): `actions/setup-dotnet` (.NET 8 или 9, как зафиксирует P1), `dotnet restore && dotnet build && dotnet test` для проекта(ов) в `host/`. Пока `.csproj` нет — шаг должен корректно skip, а не краснеть (условие «файл существует»).
-2. **python-modules**: matrix по `modules/voice`, `modules/personality`, `modules/brain`, `modules/memory`. Python 3.12, установка из `pyproject.toml`, `ruff check` (или эквивалент) и `pytest`. Модуль без тестов / без pyproject — skip с пометкой, не падение всей матрицы, пока скелет не заполнен.
+1. **host** (Ubuntu, опционально matrix под Windows позже): `actions/setup-dotnet` (.NET 8, `8.0.x`; SDK закреплён `global.json`), venv модулей через `scripts/setup_dev.sh` (нужны интеграционным тестам), `dotnet restore && dotnet build && dotnet test` для `host/VoiceAssistant.sln`.
+2. **python-modules**: matrix по `modules/voice`, `modules/personality`, `modules/brain`, `modules/memory`. Python 3.11, установка `pip install -e .[dev]` из `pyproject.toml`, `ruff check` (обязательно, без skip) и `pytest`.
 
 Кэшировать NuGet и pip/uv. Не скачивать тяжёлые STT/TTS-модели в CI v1 (тесты на фикстурах и моках). Никаких `.env` в workflow.
 
@@ -527,9 +527,9 @@ Notifications: `notifications/memory/changed` `{ "op": "ingest"|"forget"|"summar
 
 ## 10. Стек по папкам (для кодеров)
 
-- `host/`: .NET 8/9, Avalonia, пакет `ModelContextProtocol`.
+- `host/`: .NET 8 (`net8.0`), Avalonia, пакет `ModelContextProtocol`.
 - `modules/voice`: Rust-бинарь `voice-wake`; Python MCP-сервер `voice-heavy` (sherpa-onnx, Parakeet; TTS: Silero/Piper fallback + опционально XTTS-v2 или F5-TTS_RUSSIAN по локальному референсу).
-- `modules/personality`, `modules/brain`, `modules/memory`: Python 3.11+, официальный `mcp`, stdio. Дефолт личности: Артём (`defaults/artem.md`).
+- `modules/personality`, `modules/brain`, `modules/memory`: Python 3.11, официальный `mcp`, stdio. Дефолт личности: Артём (`defaults/artem.md`).
 - `modules/memory`: sqlite-vec + multilingual embeddings.
 - `shared/contracts`: JSON Schema, semver контракта.
 - `tools/`: загрузка моделей (с SHA-256, как у Capri), скрипт замера RSS, форматирование.
