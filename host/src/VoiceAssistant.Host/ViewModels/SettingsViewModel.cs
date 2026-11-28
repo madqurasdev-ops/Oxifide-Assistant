@@ -268,9 +268,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ForgetLastAsync()
     {
-        var ok = await _memory.ForgetLastAsync();
-        SystemMessage?.Invoke(ok ? "Память: последний фрагмент забыт." : "Память: «забыть последнее» ещё не подключено к модулю памяти.");
-        if (ok) await RefreshMemoryAsync();
+        try
+        {
+            var ok = await _memory.ForgetLastAsync();
+            SystemMessage?.Invoke(ok ? "Память: последний фрагмент забыт." : "Память: забывать нечего.");
+            if (ok) await RefreshMemoryAsync();
+        }
+        catch (Exception ex)
+        {
+            SystemMessage?.Invoke($"Память недоступна: {ex.Message}");
+        }
     }
 
     [RelayCommand]
@@ -283,9 +290,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     private async Task ConfirmClearAllAsync()
     {
         IsConfirmClearOpen = false;
-        var ok = await _memory.ClearAllAsync();
-        SystemMessage?.Invoke(ok ? "Память очищена." : "Память: «очистить всё» ещё не подключено к модулю памяти.");
-        if (ok) await RefreshMemoryAsync();
+        try
+        {
+            var ok = await _memory.ClearAllAsync();
+            SystemMessage?.Invoke(ok ? "Память очищена." : "Память: модуль не подтвердил очистку.");
+            if (ok) await RefreshMemoryAsync();
+        }
+        catch (Exception ex)
+        {
+            SystemMessage?.Invoke($"Память недоступна: {ex.Message}");
+        }
     }
 }
 

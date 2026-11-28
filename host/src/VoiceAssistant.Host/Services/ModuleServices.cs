@@ -11,8 +11,9 @@ public interface IMemoryActions
 {
     /// <summary>null when the memory module is asleep (we do not wake a process just to draw a counter).</summary>
     Task<MemoryStats?> GetStatsAsync(CancellationToken ct = default);
-    /// <summary>Returns false when the action is not wired to a module tool yet.</summary>
+    /// <summary>memory.forget_last: false when there was nothing to forget. Throws when Memory is unavailable.</summary>
     Task<bool> ForgetLastAsync(CancellationToken ct = default);
+    /// <summary>memory.clear(confirm=true) — call only after the UI confirmation dialog. Throws when Memory is unavailable.</summary>
     Task<bool> ClearAllAsync(CancellationToken ct = default);
 }
 
@@ -65,26 +66,25 @@ public sealed class McpMemoryActions(ModuleManager modules) : IMemoryActions
         if (!modules.IsRunning(ModuleNames.Memory)) return null;
         var r = await modules.CallAsync<JsonElement>(ModuleNames.Memory, MemoryTools.Stats, new { }, Timeout, ct);
         var memories = r.TryGetProperty("memories", out var m) && m.TryGetInt32(out var n) ? n : 0;
-        // TODO(стыковщик): memory.stats has no last-summary time. Proposed output field in
-        // shared/contracts/memory.json → tools.stats.output.properties: "last_summary_at": {"type": ["string","null"], "format": "date-time"}.
+        // stats.last_summary_at (memory.json, optional): ISO 8601 or null; absent (older module) = "нет данных".
         DateTimeOffset? last = r.TryGetProperty("last_summary_at", out var ls) && ls.ValueKind == JsonValueKind.String
                                 && DateTimeOffset.TryParse(ls.GetString(), out var at) ? at : null;
         return new MemoryStats(memories, last, LastSummaryKnown: r.TryGetProperty("last_summary_at", out _));
     }
 
-    // TODO(стыковщик): no tool in the frozen contract (int/contracts-memory-ci a17e05b). Proposed for
-    // shared/contracts/memory.json → tools:
-    //   "forget_last": {"description": "Забыть последний сохранённый фрагмент сессии.", "status": "planned",
-    //     "input": {"type": "object", "properties": {"session_id": {"type": "string"}}},
-    //     "output": {"type": "object", "properties": {"deleted": {"type": "boolean"}, "id": {"type": ["string","null"]}}, "required": ["deleted"]}}
-    // Wire: modules.CallAsync(ModuleNames.Memory, "forget_last", new { session_id = "default" }, …) → deleted.
-    public Task<bool> ForgetLastAsync(CancellationToken ct = default) => Task.FromResult(false);
+    /// <summary>memory.forget_last without session_id: the newest fragment overall (also facts from «запомни…»).</summary>
+    public async Task<bool> ForgetLastAsync(CancellationToken ct = default)
+    {
+        var r = await modules.CallAsync<JsonElement>(ModuleNames.Memory, MemoryTools.ForgetLast, new { }, Timeout, ct);
+        return r.TryGetProperty("deleted", out var d) && d.ValueKind == JsonValueKind.True;
+    }
 
-    // TODO(стыковщик): proposed "clear":
-    //   {"description": "Удалить все фрагменты и суммаризации.", "status": "planned",
-    //    "input": {"type": "object", "properties": {"confirm": {"const": true}}, "required": ["confirm"]},
-    //    "output": {"type": "object", "properties": {"deleted_memories": {"type": "integer"}, "deleted_summaries": {"type": "integer"}}}}
-    public Task<bool> ClearAllAsync(CancellationToken ct = default) => Task.FromResult(false);
+    /// <summary>memory.clear — destructive; the contract requires confirm=true, the UI asks first (ConfirmDialog).</summary>
+    public async Task<bool> ClearAllAsync(CancellationToken ct = default)
+    {
+        var r = await modules.CallAsync<JsonElement>(ModuleNames.Memory, MemoryTools.Clear, new { confirm = true }, Timeout, ct);
+        return r.TryGetProperty("deleted_memories", out var d) && d.ValueKind == JsonValueKind.Number;
+    }
 }
 
 /// <summary>

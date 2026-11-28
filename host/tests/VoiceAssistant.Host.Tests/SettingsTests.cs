@@ -145,7 +145,7 @@ public class SettingsTests
         await vm.ConfirmClearAllCommand.ExecuteAsync(null);
         Assert.Equal(1, memory.ClearCalls);
         Assert.False(vm.IsConfirmClearOpen);
-        Assert.Contains(messages, m => m.Contains("не подключено"));
+        Assert.Contains(messages, m => m.Contains("не подтвердил")); // FakeMemory returns false (was the "не подключено" stub text)
     }
 
     [Fact]
