@@ -143,6 +143,13 @@ public class UiShots
         off.Show();
         Save(off, "04b-tray-menu-muted.png");
         off.Close();
+        vm.ToggleMicCommand.Execute(null);
+        vm.MicUnavailable = true; // no input device → error icon (error > muted > normal)
+        Assert.Equal(VoiceAssistant.Host.ViewModels.TrayIconKind.Error, vm.TrayIcon);
+        var err = Menu(vm, VoiceAssistant.Host.App.TrayAsset(vm.TrayIcon).Replace(".ico", ".png"));
+        err.Show();
+        Save(err, "04c-tray-menu-error.png");
+        err.Close();
     }
 
     [AvaloniaFact]
