@@ -68,29 +68,40 @@ class SpeechToText(LazyComponent):
         log.info("whisper %s loaded on %s (%s)", s.model, dev, ct)
         return model
 
-    def _run(self, src: Any, lang: str | None) -> dict[str, Any]:
+    def _run(self, src: Any, lang: str | None, speech_confirmed: bool = False) -> dict[str, Any]:
+        def decode(model: Any, **kw: Any) -> tuple[str, Any]:
+            segments, info = model.transcribe(src, language=lang, beam_size=self.cfg.stt.beam_size, **kw)
+            return " ".join(seg.text.strip() for seg in segments).strip(), info  # decoding happens while iterating
+
         with self.use() as model:
-            segments, info = model.transcribe(src, language=lang, beam_size=self.cfg.stt.beam_size)
-            text = " ".join(seg.text.strip() for seg in segments).strip()  # decoding happens while iterating
+            text, info = decode(model)
+            if not text and speech_confirmed:
+                # Whisper's own "no speech" / low-logprob guards sometimes drop a short, quiet phrase that the VAD did hear
+                # (~6% of recorded commands on base): decode once more without them. Never for files/unknown audio —
+                # without the guards silence and noise turn into hallucinated text.
+                text, info = decode(model, temperature=0.0, no_speech_threshold=None, log_prob_threshold=None)
+                if text:
+                    log.info("whisper: empty first pass, recovered %d chars with the guards off", len(text))
         return {"text": text, "language": info.language, "duration_s": round(float(info.duration), 2)}
 
     def transcribe(self, audio: bytes | str | Path, language: str | None = None) -> dict[str, Any]:
-        """audio: 16 kHz mono int16 PCM bytes, or a path to an audio file."""
+        """audio: 16 kHz mono int16 PCM bytes (a VAD-confirmed utterance), or a path to an audio file."""
         lang = language if language is not None else (self.cfg.stt.language or None)
+        speech_confirmed = isinstance(audio, bytes)
         if isinstance(audio, bytes):
             np = require("numpy", "audio")
             src: Any = np.frombuffer(audio, dtype=np.int16).astype(np.float32) / 32768.0
         else:
             src = str(audio)
         try:
-            return self._run(src, lang)
+            return self._run(src, lang, speech_confirmed)
         except Exception as e:
             if self.device != "cuda" or not is_cuda_error(e):
                 raise
             log.warning("whisper CUDA inference failed (%s); reloading on CPU", e)
             self._force_cpu = True
             self.unload()
-            return self._run(src, lang)
+            return self._run(src, lang, speech_confirmed)
 
     def info(self) -> dict[str, Any]:
         return {"model": self.cfg.stt.model, "device": self.device or self.cfg.stt.device,

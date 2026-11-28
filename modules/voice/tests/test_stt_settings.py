@@ -89,3 +89,34 @@ def test_cuda_inference_failure_reloads_on_cpu(monkeypatch, tmp_path):
     assert s.transcribe("utt.wav")["text"] == "привет"
     assert calls == [("cuda", "float16"), ("cpu", "int8")]
     assert s.info() == {"model": "base", "device": "cpu", "compute_type": "int8"}
+
+
+def _guarded_whisper(monkeypatch):
+    """First pass (with Whisper's no-speech guards) comes back empty; the pass with the guards off hears the phrase."""
+    calls = []
+
+    class WhisperModel:
+        def __init__(self, ref, device, compute_type, download_root):
+            pass
+
+        def transcribe(self, src, language=None, beam_size=1, **kw):
+            calls.append(kw)
+            return iter([_Seg()] if kw.get("no_speech_threshold", 0.6) is None else []), _Info()
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=WhisperModel))
+    monkeypatch.setattr(stt_mod, "cuda_available", lambda: False)
+    return calls
+
+
+def test_empty_result_of_a_vad_confirmed_utterance_is_retried_without_the_guards(monkeypatch, tmp_path):
+    calls = _guarded_whisper(monkeypatch)
+    s = SpeechToText(VoiceConfig(models_dir=tmp_path))
+    assert s._run("utt", "ru", speech_confirmed=True)["text"] == "привет"
+    assert calls == [{}, {"temperature": 0.0, "no_speech_threshold": None, "log_prob_threshold": None}]
+
+
+def test_files_and_silence_are_never_retried(monkeypatch, tmp_path):
+    calls = _guarded_whisper(monkeypatch)
+    s = SpeechToText(VoiceConfig(models_dir=tmp_path))
+    assert s.transcribe("silence.wav")["text"] == ""  # a path: no VAD confirmation -> no hallucination risk
+    assert calls == [{}]
