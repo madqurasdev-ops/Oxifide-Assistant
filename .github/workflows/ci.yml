@@ -6,6 +6,15 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per PR/branch; a new push cancels the outdated run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   contracts:
@@ -35,10 +44,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: modules/*/pyproject.toml
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('host/**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Module venvs (same script as local dev) — host integration tests start real personality + memory
-        run: |
-          python -m pip install uv
-          bash scripts/setup_dev.sh
+        run: bash scripts/setup_dev.sh
       - name: "check_contracts (runtime: start every module server, compare tools/list with shared/contracts)"
         run: python scripts/check_contracts.py
       - name: Restore, build, test
@@ -79,3 +95,41 @@ jobs:
           pip install -e ".[dev]"
           ruff check .   # ruff comes from the module's [dev] extra; config in pyproject [tool.ruff]
           python -m pytest -q
+
+  docker-tests:
+    # Same suite as python-modules + contracts, but in the CPU test image (python:3.11-slim + system audio libs):
+    # catches "works only on the runner" issues and keeps compose.test.yml usable. ~1-2 min warm thanks to the gha cache,
+    # so it runs on every PR without a path filter.
+    name: docker compose tests (CPU image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: docker/test.Dockerfile
+      - uses: docker/setup-buildx-action@v3
+      - name: Build test image (buildx, GitHub Actions cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/test.Dockerfile
+          target: test
+          tags: oxifide-assistant/test:local
+          load: true
+          cache-from: type=gha,scope=oxifide-test
+          cache-to: type=gha,scope=oxifide-test,mode=max
+      - name: compose services (ruff + pytest per module, full check_contracts)
+        env:
+          DOCKER_TEST_NO_BUILD: "1"
+        run: scripts/docker_test.sh
+
+  workflows:
+    name: lint workflows (actionlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color

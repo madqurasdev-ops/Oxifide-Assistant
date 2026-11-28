@@ -38,6 +38,12 @@ dotnet run --project host/src/VoiceAssistant.Host
 - Конфиги модулей: `modules/*/<name>.example.toml` → `<name>.toml` рядом (или env `BRAIN_CONFIG`/`PERSONALITY_CONFIG`/`MEMORY_CONFIG`/`VOICE_CONFIG`).
 - Ключи — только из окружения/`.env` (хост читает `.env` в корне и передаёт модулям). В коде и конфигах ключей нет.
 
+## Тесты в Docker
+
+`scripts/docker_test.sh` — ruff + pytest каждого модуля и полная проверка контрактов (с запуском серверов) в контейнере
+`python:3.11-slim` (CPU). Только для тестов и CI, не для запуска ассистента: микрофон и GPU — нативно.
+Подробно: [docs/DOCKER.md](docs/DOCKER.md).
+
 ## Память и нагрузка
 
 Модули ленивые: тяжёлые импорты и модели грузятся при первом использовании, STT/TTS выгружаются по простою,
