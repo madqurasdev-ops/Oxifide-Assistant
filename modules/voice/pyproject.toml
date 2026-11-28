@@ -1,1 +1,33 @@
-$file:/workspace/p/01/f/modules/voice/pyproject.toml
+[project]
+name = "va-voice"
+version = "0.1.0"
+description = "Voice assistant: Voice module (wake-word, VAD, STT, TTS) as an MCP server"
+requires-python = ">=3.11,<3.12"
+dependencies = ["mcp>=1.9"]   # heavy libs are optional and imported lazily
+
+[project.optional-dependencies]
+audio = ["sounddevice>=0.4", "numpy>=1.24"]
+vad = ["webrtcvad-wheels>=2.0.11"]
+wake = ["openwakeword>=0.6"]
+stt = ["faster-whisper>=1.0"]
+tts = ["piper-tts>=1.2"]
+all = ["va-voice[audio,vad,wake,stt,tts]"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+va-voice = "va_voice.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/va_voice"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["UP037"]  # quoted forward refs are fine; avoids churn in persona code owned by the Main coder
