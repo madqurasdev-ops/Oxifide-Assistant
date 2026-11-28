@@ -39,6 +39,14 @@ def health() -> dict:
     return {"ok": True, "version": "fake", "rss_bytes": 0, "detail": "fake voice"}
 
 
+@mcp.tool(name="transcribe")
+def transcribe(utterance_id: str | None = None, path: str | None = None, language: str | None = None) -> dict:
+    """Heavy STT: the wake process only sent utterance_id; audio stays in the module."""
+    log("transcribe", utterance_id=utterance_id, path=path)
+    return {"utterance_id": utterance_id, "text": "включи музыку", "language": language or "ru",
+            "confidence": 0.99, "duration_s": 1.0}
+
+
 @mcp.tool(name="listen.start")
 async def listen_start(ctx: Context, timeout_ms: int | None = None, language: str | None = None,
                        followup: bool = False, max_utterance_ms: int = 15000) -> dict:

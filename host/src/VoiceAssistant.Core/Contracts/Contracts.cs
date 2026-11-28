@@ -45,3 +45,5 @@ public sealed record ListenResult(string UtteranceId, string Status, string? Wak
     double DurationS);
 
 public sealed record SpeakResult(string UtteranceId, string Status, double DurationS);
+
+public sealed record TranscribeResult(string Text, string? UtteranceId = null, string? Language = null, double DurationS = 0);

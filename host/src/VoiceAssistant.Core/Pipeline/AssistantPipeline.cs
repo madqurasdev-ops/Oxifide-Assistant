@@ -30,6 +30,8 @@ public sealed class PipelineOptions
     /// <summary>Music integration on (Settings «Музыка → Включить»): a spoken turn starts the music module in the background
     /// (on demand, it idle-unloads after modules.json idleTimeoutSeconds) so ducking can pause the player before speech.</summary>
     public bool PrewarmMusic { get; set; }
+    /// <summary>Delay before re-arming the wake process after a start/arm failure.</summary>
+    public TimeSpan WakeRetry { get; set; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -49,9 +51,16 @@ public sealed class AssistantPipeline
     private string? _brainRequestId;
     private volatile string? _voiceOutputProblem;
     private AssistantState _state = AssistantState.Idle;
+    private CancellationTokenSource? _wakeRetryCts;
+    private int _wakeBusy;
+    private int _wakeFailures;
 
     public PipelineOptions Options { get; }
     public AssistantState State => _state;
+    /// <summary>The host asked the voice-wake process to stay armed (KeepAlive is also set on the slot).</summary>
+    public bool WakeActive { get; private set; }
+    /// <summary>True when modules.json lists the secondary voice-wake process.</summary>
+    public bool UsesWakeProcess => _modules.IsRegistered(WakeModule.Name);
     /// <summary>Host-side tools the Brain may call (e.g. music.* once modules/music is registered).</summary>
     public ToolBridge Tools { get; }
 
@@ -132,7 +141,14 @@ public sealed class AssistantPipeline
 
     private void OnModuleNotification(string module, McpNotification n)
     {
-        if (module != ModuleNames.Voice || !n.TryGetModuleEvent(out var ev, out var payload)) return;
+        if (!n.TryGetModuleEvent(out var ev, out var payload)) return;
+        if (module == WakeModule.Name)
+        {
+            VoiceEvent?.Invoke(ev, payload.ValueKind == JsonValueKind.Undefined ? payload : payload.Clone());
+            OnWakeEvent(ev, payload);
+            return;
+        }
+        if (module != ModuleNames.Voice) return;
         VoiceEvent?.Invoke(ev, payload.ValueKind == JsonValueKind.Undefined ? payload : payload.Clone());
         switch (ev)
         {
@@ -153,6 +169,156 @@ public sealed class AssistantPipeline
             case VoiceEvents.TtsAudioStart:
                 SetState(AssistantState.Speaking);
                 break;
+        }
+    }
+
+    /// <summary>Arm the voice-wake process when settings and the registry allow it. No-op without voice-wake
+    /// (the UI then starts <see cref="RunWakeLoopAsync"/>).</summary>
+    public Task StartAsync(CancellationToken ct = default)
+    {
+        if (!Options.WakeWordEnabled || !UsesWakeProcess) return Task.CompletedTask;
+        return SetWakeEnabledAsync(true, ct);
+    }
+
+    /// <summary>Enable or disable the always-on wake process. Idempotent; disabling clears KeepAlive so the
+    /// supervisor may idle-unload the process.</summary>
+    public async Task SetWakeEnabledAsync(bool enabled, CancellationToken ct = default)
+    {
+        Options.WakeWordEnabled = enabled;
+        if (!UsesWakeProcess)
+        {
+            WakeActive = false;
+            return;
+        }
+        _wakeRetryCts?.Cancel();
+        if (!enabled)
+        {
+            WakeActive = false;
+            try
+            {
+                await _modules.CallAsync(WakeModule.Name, WakeModule.SetEnabled, new { enabled = false },
+                    Options.ToolTimeout, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Diagnostic?.Invoke($"wake.set_enabled(false): {ex.Message}");
+            }
+            _modules.SetKeepAlive(WakeModule.Name, false);
+            return;
+        }
+
+        WakeActive = true;
+        _modules.SetKeepAlive(WakeModule.Name, true);
+        try
+        {
+            await _modules.CallAsync(WakeModule.Name, WakeModule.SetEnabled, new { enabled = true },
+                Options.ToolTimeout, ct).ConfigureAwait(false);
+            _wakeFailures = 0;
+            SetMicUnavailable(false);
+        }
+        catch (Exception ex)
+        {
+            if (LooksLikeNoMicrophone(ex.Message))
+            {
+                SetMicUnavailable(true);
+                ScheduleWakeRetry("микрофон недоступен");
+            }
+            else
+                ScheduleWakeRetry(ex.Message);
+        }
+    }
+
+    public async Task ArmWakeAsync(CancellationToken ct = default)
+    {
+        if (!WakeActive || !UsesWakeProcess) return;
+        try
+        {
+            await _modules.CallAsync(WakeModule.Name, WakeModule.SetEnabled, new { enabled = true },
+                Options.ToolTimeout, ct).ConfigureAwait(false);
+            SetMicUnavailable(false);
+            _wakeFailures = 0;
+        }
+        catch (Exception ex)
+        {
+            if (LooksLikeNoMicrophone(ex.Message)) SetMicUnavailable(true);
+            ScheduleWakeRetry(ex.Message);
+        }
+    }
+
+    private void ScheduleWakeRetry(string reason)
+    {
+        if (!WakeActive) return;
+        if (Interlocked.Increment(ref _wakeFailures) == 1)
+            ErrorOccurred?.Invoke($"Не удалось запустить wake-word: {reason}");
+        _wakeRetryCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _wakeRetryCts = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(Options.WakeRetry, cts.Token).ConfigureAwait(false);
+                if (WakeActive) await ArmWakeAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    private void OnWakeEvent(string ev, JsonElement payload)
+    {
+        if (ev == VoiceEvents.Error && payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty("code", out var code)
+            && LooksLikeNoMicrophone(code.GetString()))
+        {
+            SetMicUnavailable(true);
+            ScheduleWakeRetry("микрофон недоступен");
+            return;
+        }
+        if (ev == VoiceEvents.Wake)
+        {
+            SetState(AssistantState.Listening);
+            PrewarmTts();
+            PrewarmMusic();
+            return;
+        }
+        if (ev != VoiceEvents.Vad || payload.ValueKind != JsonValueKind.Object) return;
+        var vad = payload.TryGetProperty("state", out var st) ? st.GetString() : null;
+        if (vad == "speech")
+        {
+            SetState(AssistantState.Listening);
+            return;
+        }
+        if (vad != "silence") return;
+        var utteranceId = payload.TryGetProperty("utterance_id", out var id) ? id.GetString() : null;
+        if (string.IsNullOrWhiteSpace(utteranceId)) return;
+        SetState(AssistantState.Thinking);
+        _ = HandleWakeUtteranceAsync(utteranceId);
+    }
+
+    /// <summary>STT on the heavy voice process by utterance_id (audio stays in the module; no raw PCM over MCP),
+    /// then the usual turn. Re-arms wake afterwards.</summary>
+    private async Task HandleWakeUtteranceAsync(string utteranceId)
+    {
+        if (Interlocked.CompareExchange(ref _wakeBusy, 1, 0) != 0) return;
+        try
+        {
+            var result = await _modules.CallAsync<TranscribeResult>(
+                ModuleNames.Voice, VoiceTools.Transcribe, new { utterance_id = utteranceId },
+                Options.ChatTimeout).ConfigureAwait(false);
+            var text = result.Text?.Trim() ?? "";
+            if (text.Length == 0) return;
+            await HandleUserTextAsync(text, Options.SpeakReplies).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ErrorOccurred?.Invoke($"Распознать речь не удалось: {ex.Message}");
+            SetState(AssistantState.Idle);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _wakeBusy, 0);
+            try { await ArmWakeAsync().ConfigureAwait(false); }
+            catch (Exception ex) { Diagnostic?.Invoke($"перевзвод wake: {ex.Message}"); }
         }
     }
 
