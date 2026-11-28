@@ -5,7 +5,7 @@ One process per wav (the Vosk recognizer carries state between files inside a pr
 
   wake_eval.py <voice-module-dir> <models-dir> <manifest.json> "NAME=key=val,key=val" ... [--out table.md]
 
-Variant keys: garb=builtin|none|<words file>, thr=<float>, kw=артём+другое, extra=<w1+w2> (more filler words),
+Variant keys: engine=vosk|sherpa, garb=builtin|none|<words file>, thr=<float>, kw=артём+другое, extra=<w1+w2> (more filler words),
 partial_confirm_ms=<int>. Internal worker mode: wake_eval.py --one <module-dir> <models-dir> <wav> <variant>
 """
 from __future__ import annotations
@@ -34,6 +34,9 @@ def worker(mod: str, models: str, wav: str, variant: str) -> None:
     from va_voice.config import load_config
 
     cfg, v = load_config(), parse_variant(variant)
+    if "engine" in v:
+        cfg.wake.engine, cfg.wake.threshold = v["engine"], None
+        cfg.wake.__post_init__()
     if "garb" in v:
         cfg.wake.vosk_garbage = v["garb"]
     if "thr" in v:
@@ -46,15 +49,16 @@ def worker(mod: str, models: str, wav: str, variant: str) -> None:
         orig = we.read_words
         we.read_words = lambda p: [*orig(p), *v["extra"].split("+")]
     with contextlib.redirect_stderr(io.StringIO()):  # vosk warns about words missing from its vocabulary
-        spotter = we.VoskSpotter(cfg)
+        spotter = we.build_spotter(cfg)
     ends: list[float] = []
-    final = spotter._final
+    if hasattr(spotter, "_final"):  # vosk: remember where the keyword ended (latency = hit time - word end)
+        final = spotter._final
 
-    def spy(result: dict) -> object:
-        ends.extend(x["end"] for x in result.get("result", []) if x.get("word") in spotter.keywords)
-        return final(result)
+        def spy(result: dict) -> object:
+            ends.extend(x["end"] for x in result.get("result", []) if x.get("word") in spotter.keywords)
+            return final(result)
 
-    spotter._final = spy  # type: ignore[method-assign]
+        spotter._final = spy  # type: ignore[method-assign]
     with wave.open(wav) as f:
         data = f.readframes(f.getnframes())
     pos, hit = 0, None

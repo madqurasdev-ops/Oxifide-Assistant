@@ -290,3 +290,40 @@ def test_vosk_partial_confirm_still_applies_word_confidence_and_can_be_off():
     assert not any(low.process(bytes(2560)) for _ in range(8))  # conf < threshold: no wake
     off = vosk_spotter(0.95, 0)
     assert not any(off.process(bytes(2560)) for _ in range(8)) and off.rec.finalized == 0
+
+
+# --- regression on real audio (Piper-synthesised acceptance corpus, 16 kHz mono; needs the Vosk model, else skipped) ---
+WAVS = Path(__file__).parent / "wavs"
+
+
+def _vosk_hit(wav_name: str) -> Hit | None:
+    pytest.importorskip("vosk")
+    import wave
+    cfg = load_config()
+    try:
+        spotter = VoskSpotter(cfg)
+    except WakeModelMissing:
+        pytest.skip("Vosk model not downloaded (tools/download_wake_model.py vosk)")
+    with wave.open(str(WAVS / wav_name)) as f:
+        data = f.readframes(f.getnframes()) + bytes(3 * 32000)  # the word, then 3 s of silence
+    block = BLOCK_BYTES
+    for pos in range(0, len(data), block):
+        if hit := spotter.process(data[pos:pos + block].ljust(block, b"\0")):
+            return hit
+    return None
+
+
+def test_corpus_bare_artem_ruslan_wakes():
+    assert _vosk_hit("wake_artem__ruslan_16k.wav") is not None  # conf was 0.876 < the old 0.9 threshold
+
+
+@pytest.mark.parametrize("wav", ["false_artel__dmitri_16k.wav", "false_otyom__irina_16k.wav"])
+def test_corpus_near_homophones_do_not_wake(wav):
+    assert _vosk_hit(wav) is None  # «артель» (dmitri), «отём» (irina): fixed by the filler words + threshold 0.8
+
+
+@pytest.mark.xfail(strict=True, reason="«артель» by Piper ruslan is «артём» for Vosk (grammar, free LM and alternatives) and for "
+                   "sherpa-onnx alike, conf 1.0; separable only by a second model (Whisper hears «Артил»). Remove the mark "
+                   "when fixed: strict xfail turns the first XPASS into a failure.")
+def test_corpus_artel_ruslan_does_not_wake():
+    assert _vosk_hit("false_artel__ruslan_16k.wav") is None
