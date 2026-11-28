@@ -6,7 +6,7 @@
         x:Class="VoiceAssistant.Host.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="Артём"
-        Width="480" Height="640" MinWidth="420" MinHeight="520"
+        Width="480" Height="640" MinWidth="420" MinHeight="280"
         Icon="/Assets/tray.png"
         SystemDecorations="None"
         Background="Transparent"
