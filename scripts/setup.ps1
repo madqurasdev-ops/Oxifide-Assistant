@@ -878,11 +878,14 @@ try {
         if ($rc -eq 0) { Add-Result "import $($m.Name)" 'OK' ($imports -join ', ') } else { Add-Result "import $($m.Name)" 'FAIL' ($imports -join ', ') }
 
         if ($m.NeedsTorch) {
-            $rc = Invoke-PyCode $vpy $TorchCheckPy -Label 'torch-check'
             $want = $torchVariants[$m.Name]
-            if ($rc -eq 0) { Add-Result "torch.cuda ($($m.Name))" 'OK' 'CUDA доступна' }
-            elseif ($want -eq 'cu128') { Add-Result "torch.cuda ($($m.Name))" 'WARN' 'GPU есть, но torch.cuda недоступна: обновите драйвер NVIDIA (>= 570) и перезапустите установщик' }
-            else { Add-Result "torch.cuda ($($m.Name))" 'INFO' 'CPU-сборка' }
+            if ($DryRun) { Add-Result "torch.cuda ($($m.Name))" 'DRY' "будет проверена сборка $want" }
+            else {
+                $rc = Invoke-PyCode $vpy $TorchCheckPy -Label 'torch-check'
+                if ($rc -eq 0) { Add-Result "torch.cuda ($($m.Name))" 'OK' 'CUDA доступна' }
+                elseif ($want -eq 'cu128') { Add-Result "torch.cuda ($($m.Name))" 'WARN' 'GPU есть, но torch.cuda недоступна: обновите драйвер NVIDIA (>= 570) и перезапустите установщик' }
+                else { Add-Result "torch.cuda ($($m.Name))" 'INFO' 'CPU-сборка' }
+            }
         }
     }
     if (-not $SkipModels -and -not $DryRun) {
