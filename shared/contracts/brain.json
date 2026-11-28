@@ -63,7 +63,7 @@
               "null"
             ],
             "default": null,
-            "description": "nvidia|gemini|openrouter|auto"
+            "description": "nvidia|gemini|openrouter|ollama|auto"
           },
           "request_id": {
             "type": [
@@ -120,7 +120,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Причина остановки. Известные значения: local_skill (ответ дал локальный навык без LLM), no_provider (нет настроенных/доступных провайдеров, ответ в характере), либо типичные значения LLM (stop, length, …). Текущая реализация для успешного ответа LLM отдаёт null."
           },
           "attempts": {
             "type": "array",
@@ -142,6 +143,63 @@
               }
             },
             "x-extension": true
+          },
+          "skill": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-extension": true,
+            "description": "Ответ дал локальный навык без LLM (provider=local, model=skill:<name>) или Мозги не настроены (provider=none). text — для TTS, display — для UI.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "time|date|weekday|timer|timer_cancel|calc|brain_not_configured|brain_unavailable"
+              },
+              "display": {
+                "type": "string"
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "timer.start",
+                        "timer.cancel"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "seconds": {
+                      "type": "number"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "fire_text": {
+                      "type": "string"
+                    },
+                    "none_text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "display",
+              "actions"
+            ]
           }
         },
         "required": [
@@ -224,6 +282,11 @@
                 },
                 "model": {
                   "type": "string"
+                },
+                "local": {
+                  "type": "boolean",
+                  "x-extension": true,
+                  "description": "Локальный провайдер (навыки или Ollama): ключ не обязателен. У облачных провайдеров false. Необязательное поле-расширение: текущий brain может его не отдавать."
                 }
               }
             }
