@@ -109,3 +109,43 @@ def test_forget(tmp_path):
     assert svc.forget(mid)["deleted"] and not svc.forget(mid)["deleted"]
     with pytest.raises(ValueError):
         svc.forget("not-a-number")
+
+
+def test_stats_last_summary_at_is_null_then_iso(tmp_path):
+    svc = make_service(tmp_path)
+    assert svc.stats()["last_summary_at"] is None
+    svc.upsert_summary("s1", "краткая сводка")
+    ts = svc.stats()["last_summary_at"]
+    from datetime import datetime
+    assert datetime.fromisoformat(ts).tzinfo is not None  # ISO 8601 with offset (UTC)
+
+
+def test_forget_last_deletes_newest_memory_overall_and_per_session(tmp_path):
+    svc = make_service(tmp_path)
+    assert svc.forget_last() == {"deleted": False, "id": None, "kind": None}
+    turn(svc, "моя собака Рекс", "запомнил", session="s1")
+    fact = svc.remember("люблю чай")["id"]
+    before = svc.stats()["memories"]
+    out = svc.forget_last()
+    assert out == {"deleted": True, "id": fact, "kind": "profile"}
+    assert svc.stats()["memories"] == before - 1
+    out = svc.forget_last("s1")
+    assert out["deleted"] is True and out["kind"] == "episode"
+    assert svc.forget_last("s1")["deleted"] is False
+
+
+def test_clear_requires_confirm_and_wipes_everything(tmp_path):
+    svc = make_service(tmp_path)
+    turn(svc, "привет", "здравствуй")
+    svc.remember("люблю чай")
+    svc.upsert_summary("default", "сводка")
+    with pytest.raises(ValueError):
+        svc.clear(False)
+    with pytest.raises(ValueError):
+        svc.clear("yes")  # type: ignore[arg-type]
+    assert svc.stats()["memories"] == 3
+    out = svc.clear(True)
+    assert out == {"deleted_memories": 3, "deleted_summaries": 1, "deleted_messages": 2}
+    st = svc.stats()
+    assert st["memories"] == st["messages"] == st["pending_summaries"] == 0 and st["last_summary_at"] is None
+    assert svc.get_session("default")["messages"] == [] and svc.get_session("default")["summary"] is None

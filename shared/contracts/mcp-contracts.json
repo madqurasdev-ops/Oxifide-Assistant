@@ -1899,6 +1899,88 @@
             ]
           }
         },
+        "forget_last": {
+          "description": "Забыть последний сохранённый фрагмент (самую свежую запись памяти любого вида). С session_id — последний фрагмент этой сессии. Кнопка «Забыть последнее» в UI.",
+          "origin": "extension",
+          "status": "implemented",
+          "input": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "description": "null — последний фрагмент вообще (включая факты из remember без сессии)"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "profile | episode | summary"
+              }
+            },
+            "required": [
+              "deleted"
+            ]
+          }
+        },
+        "clear": {
+          "description": "Удалить ВСЮ память: фрагменты, суммаризации, журнал диалога и незавершённые запросы на сжатие. Деструктивно: без confirm=true не выполняется (ошибка). Кнопка «Очистить всё…» в UI — только после диалога подтверждения.",
+          "origin": "extension",
+          "status": "implemented",
+          "input": {
+            "type": "object",
+            "properties": {
+              "confirm": {
+                "type": "boolean",
+                "const": true,
+                "description": "Обязательно true — защита от случайного вызова"
+              }
+            },
+            "required": [
+              "confirm"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted_memories": {
+                "type": "integer",
+                "description": "все записи памяти, включая суммаризации"
+              },
+              "deleted_summaries": {
+                "type": "integer",
+                "description": "из них суммаризаций"
+              },
+              "deleted_messages": {
+                "type": "integer",
+                "description": "реплик журнала диалога"
+              }
+            },
+            "required": [
+              "deleted_memories",
+              "deleted_summaries",
+              "deleted_messages"
+            ]
+          }
+        },
         "summarize_now": {
           "description": "Подготовить суммаризацию сессии для хоста (модуль сам Мозги не вызывает). needs_llm=false — сжимать нечего/рано. Иначе хост зовёт brain.complete(system=system, messages=[{user: prompt}], max_tokens) и пишет итог в upsert_summary(request_id=…).",
           "origin": "§7",
@@ -2178,6 +2260,15 @@
               },
               "embedding_space": {
                 "type": "string"
+              },
+              "last_summary_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Время последней суммаризации (ISO 8601, UTC) по всем сессиям; null — суммаризаций ещё не было. Необязательное (аддитивное) поле: старый модуль его не отдаёт, хост показывает «нет данных».",
+                "x-extension": true
               }
             }
           }

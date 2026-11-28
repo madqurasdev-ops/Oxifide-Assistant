@@ -61,6 +61,18 @@ def create_app(service: MemoryService | None = None) -> Any:
         """Delete a memory by id."""
         return svc.forget(id)
 
+    @mcp.tool(name="forget_last")
+    @expose_errors(*EXPECTED)
+    def forget_last(session_id: str | None = None) -> dict[str, Any]:
+        """Delete the newest memory (of a session, or overall) -> {deleted, id, kind}."""
+        return svc.forget_last(session_id)
+
+    @mcp.tool(name="clear")
+    @expose_errors(*EXPECTED)
+    def clear(confirm: bool) -> dict[str, Any]:
+        """Delete ALL memory (memories, summaries, dialog log). Requires confirm=true."""
+        return svc.clear(confirm)
+
     @mcp.tool(name="summarize_now")
     @expose_errors(*EXPECTED)
     def summarize_now(session_id: str = "default", force: bool = False) -> dict[str, Any]:

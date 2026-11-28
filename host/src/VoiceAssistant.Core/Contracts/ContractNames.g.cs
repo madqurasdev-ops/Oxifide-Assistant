@@ -79,7 +79,9 @@ public static class BrainTools
 
 public static class MemoryTools
 {
+    public const string Clear = "clear";
     public const string Forget = "forget";
+    public const string ForgetLast = "forget_last";
     public const string GetProfile = "get_profile";
     public const string GetSession = "get_session";
     public const string Health = "health";
@@ -90,7 +92,7 @@ public static class MemoryTools
     public const string StoreEmbeddings = "store_embeddings";
     public const string SummarizeNow = "summarize_now";
     public const string UpsertSummary = "upsert_summary";
-    public static readonly string[] All = [Forget, GetProfile, GetSession, Health, Ingest, Remember, Search, Stats, StoreEmbeddings, SummarizeNow, UpsertSummary];
+    public static readonly string[] All = [Clear, Forget, ForgetLast, GetProfile, GetSession, Health, Ingest, Remember, Search, Stats, StoreEmbeddings, SummarizeNow, UpsertSummary];
 }
 
 public static class MusicTools
