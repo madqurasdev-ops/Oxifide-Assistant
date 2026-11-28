@@ -1,0 +1,298 @@
+<!-- Стили контролов v3 (Avalonia 11.3, ControlTheme + ^:state). Кисти — DynamicResource из Tokens.axaml. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:c="using:VoiceAssistant.Host.Controls">
+
+  <!-- Перекраска Fluent: поле ввода, тумблер, слайдер, скроллбар, меню. -->
+  <SolidColorBrush x:Key="TextControlBackground" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3F372C"/>
+  <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#5C4E38"/>
+  <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#C4923A"/>
+  <SolidColorBrush x:Key="TextControlForeground" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#6B5E49"/>
+  <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#6B5E49"/>
+  <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#6B5E49"/>
+  <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#80C4923A"/>
+  <Thickness x:Key="TextControlBorderThemeThickness">1</Thickness>
+  <Thickness x:Key="TextControlBorderThemeThicknessFocused">1</Thickness>
+
+  <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#3F372C"/>
+  <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#5C4E38"/>
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#3F372C"/>
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#5C4E38"/>
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#C4923A"/>
+  <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#D4A85A"/>
+  <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#C4923A"/>
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#1A140A"/>
+  <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#1A140A"/>
+  <SolidColorBrush x:Key="ToggleSwitchContentForeground" Color="#E8DCC6"/>
+
+  <SolidColorBrush x:Key="SliderTrackFill" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="SliderTrackFillDisabled" Color="#0E0C0A"/>
+  <SolidColorBrush x:Key="SliderTrackValueFill" Color="#C4923A"/>
+  <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#D4A85A"/>
+  <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#D4A85A"/>
+  <SolidColorBrush x:Key="SliderTrackValueFillDisabled" Color="#6B5E49"/>
+  <SolidColorBrush x:Key="SliderThumbBackground" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#E8DCC6"/>
+  <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#D4A85A"/>
+  <SolidColorBrush x:Key="SliderThumbBackgroundDisabled" Color="#6B5E49"/>
+  <x:Double x:Key="SliderTrackThemeHeight">4</x:Double>
+  <x:Double x:Key="SliderHorizontalThumbWidth">14</x:Double>
+  <x:Double x:Key="SliderHorizontalThumbHeight">14</x:Double>
+
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#1A1713"/>
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#3F372C"/>
+  <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#3F372C"/>
+  <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#5C4E38"/>
+
+  <!-- Кнопки -->
+  <ControlTheme x:Key="Btn.Secondary" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource Brush.Bg.Raised}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line.Default}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontFamily" Value="{DynamicResource Font.Ui}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                Padding="{TemplateBinding Padding}"
+                CornerRadius="4">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line.Strong}"/>
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Pressed}"/>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.4"/>
+    </Style>
+    <Style Selector="^:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Default}"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="Btn.Accent" TargetType="Button" BasedOn="{StaticResource Btn.Secondary}">
+    <Setter Property="Background" Value="{DynamicResource Brush.Accent.Default}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.OnAccent}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Default}"/>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.Accent.Hot}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Hot}"/>
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Pressed}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="Btn.Danger" TargetType="Button" BasedOn="{StaticResource Btn.Secondary}">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.State.Error}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.State.Error}"/>
+    <Style Selector="^:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.State.Error}"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="Btn.DangerFill" TargetType="Button" BasedOn="{StaticResource Btn.Secondary}">
+    <Setter Property="Background" Value="{DynamicResource Brush.State.Error}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.State.Error}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="#C96A51"/>
+      <Setter Property="BorderBrush" Value="#C96A51"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Икон-кнопка 28×28: иконка Muted → Primary на hover. -->
+  <ControlTheme x:Key="Btn.Icon" TargetType="Button">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Muted}"/>
+    <Setter Property="Width" Value="28"/>
+    <Setter Property="Height" Value="28"/>
+    <Setter Property="Padding" Value="6"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+    </Style>
+    <Style Selector="^:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Pressed}"/>
+    </Style>
+    <Style Selector="^.mic-on">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.State.Listen}"/>
+    </Style>
+    <Style Selector="^.mic-off">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.State.Muted}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Вкладка Mainframe: класс .active — янтарный текст и черта 2 px. -->
+  <ControlTheme x:Key="Tab.Mainframe" TargetType="Button">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Dim}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,2"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontFamily" Value="{DynamicResource Font.Ui}"/>
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    </Style>
+    <Style Selector="^.active">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Default}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Default}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Маленькая навигационная кнопка пилюли. -->
+  <ControlTheme x:Key="Btn.Nav" TargetType="Button" BasedOn="{StaticResource Btn.Secondary}">
+    <Setter Property="Background" Value="{DynamicResource Brush.Bg.App}"/>
+    <Setter Property="Height" Value="24"/>
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="FontSize" Value="9.5"/>
+    <Style Selector="^.active">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Default}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Default}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Провайдер мозгов: выбранный — заливка Accent + OnAccent. -->
+  <ControlTheme x:Key="Btn.Provider" TargetType="Button" BasedOn="{StaticResource Btn.Secondary}">
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Padding" Value="4,0"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Style Selector="^.selected">
+      <Setter Property="Background" Value="{DynamicResource Brush.Accent.Default}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Default}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text.OnAccent}"/>
+    </Style>
+    <Style Selector="^.selected:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.Accent.Hot}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Hot}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Радио-карточка (Whisper, движок голоса): маркер 12 px, имя, описание. -->
+  <ControlTheme x:Key="Radio.Card" TargetType="RadioButton">
+    <Setter Property="Background" Value="{DynamicResource Brush.Bg.App}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line.Subtle}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Muted}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="FontSize" Value="11.5"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                Padding="{TemplateBinding Padding}"
+                CornerRadius="4">
+          <Grid ColumnDefinitions="20,*">
+            <Panel Width="12" Height="12" VerticalAlignment="Top" Margin="0,2,0,0" HorizontalAlignment="Left">
+              <Ellipse Name="Ring" Stroke="{DynamicResource Brush.Text.Muted}" StrokeThickness="1.2"/>
+              <Ellipse Name="Dot" Width="6" Height="6" Fill="{DynamicResource Brush.Accent.Default}" IsVisible="False"/>
+            </Panel>
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Foreground="{TemplateBinding Foreground}"/>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.Bg.Hover}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line.Strong}"/>
+    </Style>
+    <Style Selector="^:checked">
+      <Setter Property="Background" Value="{DynamicResource Brush.Accent.Tint}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Default}"/>
+    </Style>
+    <Style Selector="^:checked /template/ Ellipse#Ring">
+      <Setter Property="Stroke" Value="{DynamicResource Brush.Accent.Default}"/>
+    </Style>
+    <Style Selector="^:checked /template/ Ellipse#Dot">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="^:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent.Hot}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Карточка (панель) внутри окна. -->
+  <ControlTheme x:Key="Card" TargetType="c:Card">
+    <Setter Property="Background" Value="{DynamicResource Brush.Bg.Raised}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.Line.Subtle}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="10,9"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                Padding="{TemplateBinding Padding}"
+                CornerRadius="4">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="label" Text="{TemplateBinding Header}"/>
+            <ContentPresenter Content="{TemplateBinding Content}"/>
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="{x:Type c:Card}" TargetType="c:Card" BasedOn="{StaticResource Card}"/>
+
+  <!-- Иконки (stroke 1.75, сетка 24×24) — те же пути, что Assets/icons/*.svg. -->
+  <StreamGeometry x:Key="Icon.MicOn">M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3Z M6.5 11.5a5.5 5.5 0 0 0 11 0 M12 17v3.5 M9 20.5h6</StreamGeometry>
+  <StreamGeometry x:Key="Icon.MicOff">M12 3.5a3 3 0 0 0-3 3v5c0 .3.05.6.14.87 M15 10.2V6.5a3 3 0 0 0-4.2-2.75 M6.5 11.5a5.5 5.5 0 0 0 8.3 4.75 M17.3 14.2A5.48 5.48 0 0 0 17.5 11.5 M12 17v3.5 M9 20.5h6 M4.5 4.5l15 15</StreamGeometry>
+  <StreamGeometry x:Key="Icon.Minimize">M5.5 6.5h13a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-13a1.5 1.5 0 0 1-1.5-1.5v-8a1.5 1.5 0 0 1 1.5-1.5Z M4 9.5h16 M8 16.5h8</StreamGeometry>
+  <StreamGeometry x:Key="Icon.Close">M6 6l12 12 M18 6L6 18</StreamGeometry>
+  <StreamGeometry x:Key="Icon.Send">M4.5 12h12 M12.5 7.5 19.5 12l-7 4.5</StreamGeometry>
+  <StreamGeometry x:Key="Icon.Stop">M7.5 7.5h9v9h-9Z</StreamGeometry>
+</ResourceDictionary>

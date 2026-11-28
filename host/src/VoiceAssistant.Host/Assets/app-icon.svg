@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Артём</title>
+  <path fill="#1A1713" stroke="#D4A85A" stroke-width="14" stroke-linejoin="round"
+        d="M48 16h160l32 32v160l-32 32H48l-32-32V48L48 16Z"/>
+  <circle cx="128" cy="128" r="36" fill="#D4A85A"/>
+  <circle cx="118" cy="118" r="10" fill="#F3E6C8"/>
+</svg>

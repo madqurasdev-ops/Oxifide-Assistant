@@ -1,0 +1,107 @@
+<!-- Дизайн-токены v3 (источник: concepts/v3/tokens.json). Plex Mono: Assets/Fonts (Regular + Medium, OFL). -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+  <!-- Цвета -->
+  <Color x:Key="Color.Bg.App">#12100C</Color>
+  <Color x:Key="Color.Bg.Raised">#1A1713</Color>
+  <Color x:Key="Color.Bg.Sunken">#0E0C0A</Color>
+  <Color x:Key="Color.Bg.Hover">#242018</Color>
+  <Color x:Key="Color.Bg.Pressed">#2C261C</Color>
+  <Color x:Key="Color.Line.Subtle">#2E2922</Color>
+  <Color x:Key="Color.Line.Default">#3F372C</Color>
+  <Color x:Key="Color.Line.Strong">#5C4E38</Color>
+  <Color x:Key="Color.Text.Primary">#E8DCC6</Color>
+  <Color x:Key="Color.Text.Muted">#9A8B70</Color>
+  <Color x:Key="Color.Text.Dim">#6B5E49</Color>
+  <Color x:Key="Color.Text.OnAccent">#1A140A</Color>
+  <Color x:Key="Color.Accent.Default">#C4923A</Color>
+  <Color x:Key="Color.Accent.Hot">#D4A85A</Color>
+  <Color x:Key="Color.State.Idle">#8A7A55</Color>
+  <Color x:Key="Color.State.Listen">#7A9E62</Color>
+  <Color x:Key="Color.State.Think">#C4923A</Color>
+  <Color x:Key="Color.State.Speak">#D4A85A</Color>
+  <Color x:Key="Color.State.Loading">#8A7A55</Color>
+  <Color x:Key="Color.State.Error">#B85A42</Color>
+  <Color x:Key="Color.State.Muted">#B85A42</Color>
+  <Color x:Key="Color.Overlay.Scrim">#E60E0C0A</Color>
+
+  <!-- Кисти -->
+  <SolidColorBrush x:Key="Brush.Bg.App" Color="{StaticResource Color.Bg.App}"/>
+  <SolidColorBrush x:Key="Brush.Bg.Raised" Color="{StaticResource Color.Bg.Raised}"/>
+  <SolidColorBrush x:Key="Brush.Bg.Sunken" Color="{StaticResource Color.Bg.Sunken}"/>
+  <SolidColorBrush x:Key="Brush.Bg.Hover" Color="{StaticResource Color.Bg.Hover}"/>
+  <SolidColorBrush x:Key="Brush.Bg.Pressed" Color="{StaticResource Color.Bg.Pressed}"/>
+  <SolidColorBrush x:Key="Brush.Line.Subtle" Color="{StaticResource Color.Line.Subtle}"/>
+  <SolidColorBrush x:Key="Brush.Line.Default" Color="{StaticResource Color.Line.Default}"/>
+  <SolidColorBrush x:Key="Brush.Line.Strong" Color="{StaticResource Color.Line.Strong}"/>
+  <SolidColorBrush x:Key="Brush.Text.Primary" Color="{StaticResource Color.Text.Primary}"/>
+  <SolidColorBrush x:Key="Brush.Text.Muted" Color="{StaticResource Color.Text.Muted}"/>
+  <SolidColorBrush x:Key="Brush.Text.Dim" Color="{StaticResource Color.Text.Dim}"/>
+  <SolidColorBrush x:Key="Brush.Text.OnAccent" Color="{StaticResource Color.Text.OnAccent}"/>
+  <SolidColorBrush x:Key="Brush.Accent.Default" Color="{StaticResource Color.Accent.Default}"/>
+  <SolidColorBrush x:Key="Brush.Accent.Hot" Color="{StaticResource Color.Accent.Hot}"/>
+  <SolidColorBrush x:Key="Brush.State.Idle" Color="{StaticResource Color.State.Idle}"/>
+  <SolidColorBrush x:Key="Brush.State.Listen" Color="{StaticResource Color.State.Listen}"/>
+  <SolidColorBrush x:Key="Brush.State.Think" Color="{StaticResource Color.State.Think}"/>
+  <SolidColorBrush x:Key="Brush.State.Speak" Color="{StaticResource Color.State.Speak}"/>
+  <SolidColorBrush x:Key="Brush.State.Loading" Color="{StaticResource Color.State.Loading}"/>
+  <SolidColorBrush x:Key="Brush.State.Error" Color="{StaticResource Color.State.Error}"/>
+  <SolidColorBrush x:Key="Brush.State.Muted" Color="{StaticResource Color.State.Muted}"/>
+
+  <SolidColorBrush x:Key="Brush.Accent.Tint" Color="#14C4923A"/>
+  <SolidColorBrush x:Key="Brush.Overlay.Scrim" Color="{StaticResource Color.Overlay.Scrim}"/>
+  <LinearGradientBrush x:Key="Brush.TopEdge" StartPoint="0%,0%" EndPoint="100%,0%">
+    <GradientStop Offset="0" Color="#00D4A85A"/>
+    <GradientStop Offset="0.18" Color="#D4A85A"/>
+    <GradientStop Offset="0.82" Color="#D4A85A"/>
+    <GradientStop Offset="1" Color="#00D4A85A"/>
+  </LinearGradientBrush>
+
+  <!-- Шрифты: Inter уже в пакете Avalonia.Fonts.Inter. Plex Mono — положить в Assets/Fonts. -->
+  <FontFamily x:Key="Font.Ui">Inter</FontFamily>
+  <FontFamily x:Key="Font.Mono">avares://VoiceAssistant.Host/Assets/Fonts#IBM Plex Mono</FontFamily>
+
+  <!-- Размеры окна и контролов (px) -->
+  <sys:Double x:Key="Size.Window.Width">480</sys:Double>
+  <sys:Double x:Key="Size.Window.Height">640</sys:Double>
+  <sys:Double x:Key="Size.Window.MinWidth">420</sys:Double>
+  <sys:Double x:Key="Size.Window.MinHeight">520</sys:Double>
+  <sys:Double x:Key="Size.Pill.Width">300</sys:Double>
+  <sys:Double x:Key="Size.Pill.Height">56</sys:Double>
+  <sys:Double x:Key="Size.Toast.Width">340</sys:Double>
+  <sys:Double x:Key="Size.Toast.Height">72</sys:Double>
+  <sys:Double x:Key="Size.Loading.Width">480</sys:Double>
+  <sys:Double x:Key="Size.Loading.Height">280</sys:Double>
+  <sys:Double x:Key="Size.Icon">24</sys:Double>
+  <sys:Double x:Key="Size.Lamp">48</sys:Double>
+  <sys:Double x:Key="Size.Lamp.Pill">36</sys:Double>
+  <sys:Double x:Key="Size.Chamfer">10</sys:Double>
+  <sys:Double x:Key="Size.Radius.Control">4</sys:Double>
+  <sys:Double x:Key="Size.Radius.Card">6</sys:Double>
+  <sys:Double x:Key="Size.Titlebar.Height">64</sys:Double>
+  <sys:Double x:Key="Size.Tab.Height">36</sys:Double>
+  <sys:Double x:Key="Size.Input.Height">36</sys:Double>
+  <sys:Double x:Key="Size.Button.Height">32</sys:Double>
+
+  <!-- Шкала текста -->
+  <sys:Double x:Key="Type.Caption.Size">10</sys:Double>
+  <sys:Double x:Key="Type.Label.Size">11</sys:Double>
+  <sys:Double x:Key="Type.Body.Size">13</sys:Double>
+  <sys:Double x:Key="Type.Title.Size">22</sys:Double>
+  <sys:Double x:Key="Type.Loading.Size">32</sys:Double>
+  <sys:Double x:Key="Type.MonoNum.Size">14</sys:Double>
+
+  <!-- Отступы -->
+  <Thickness x:Key="Space.Window.Padding">14,12</Thickness>
+  <Thickness x:Key="Space.Card.Padding">12,10</Thickness>
+  <Thickness x:Key="Space.Card.Gap">10,10,10,10</Thickness>
+  <Thickness x:Key="Space.Titlebar.Padding">16,12</Thickness>
+
+  <!-- Длительности анимаций (для кода, не привязываются напрямую) -->
+  <sys:Double x:Key="Motion.Hover.Ms">120</sys:Double>
+  <sys:Double x:Key="Motion.ToastIn.Ms">180</sys:Double>
+  <sys:Double x:Key="Motion.Overlay.Ms">160</sys:Double>
+  <sys:Double x:Key="Motion.LoadBar.Ms">5000</sys:Double>
+</ResourceDictionary>
