@@ -19,10 +19,25 @@ modules/
 shared/contracts/         <module>.json + common.json — источник правды по tools/событиям (ARCHITECTURE §7);
                           mcp-contracts.json и host ContractNames.g.cs генерируются scripts/gen_contracts.py
 docs/                     ARCHITECTURE.md + PLAN.md (Оркестратор), IMPLEMENTATION-v1.md, INTEGRATION.md (точки стыковки)
-scripts/                  setup_dev.sh, test_all.sh, check_contracts.py, gen_contracts.py, smoke_mcp.py
+scripts/                  setup.ps1 + test_all.ps1 (Windows), setup_dev.sh, test_all.sh, check_contracts.py, gen_contracts.py, smoke_mcp.py
 ```
 
-## Быстрый старт
+## Установка на Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+(или двойной клик по `setup.cmd`, в том числе из portable zip релиза). Одна команда ставит Python 3.11 и .NET 8.0 (если нет),
+venv для каждого модуля, PyTorch **2.8.0+cu128** для voice (CPU-фолбэк без NVIDIA), модели (faster-whisper, Piper, Vosk),
+создаёт `.env`, собирает хост и кладёт ярлык на рабочий стол. Повторный запуск безопасен. `-DryRun` — показать шаги.
+
+XTTS-v2 (лицензия Coqui CPML, только некоммерческое использование) **не** качается сам: добавьте `COQUI_TOS_AGREED=1` в `.env`
+или передайте `-AgreeCpml`. Если extra `[xtts]` и `fetch_voice_models.py` ещё не в дереве (ветка голоса не слита),
+установщик это переживает: Piper качается встроенной загрузкой, `[xtts]` пропускается. `-SkipXtts` отключает extra и загрузку весов.
+
+Подробно и флаги: [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md); `.exe`-установщик и сборка как в `release.yml`: [installer/README.md](installer/README.md).
+
+## Быстрый старт (разработка, Linux/macOS)
 
 ```bash
 scripts/setup_dev.sh            # venv для каждого модуля (uv или venv+pip); --voice-full = все аудио-пакеты
