@@ -152,6 +152,64 @@ public sealed class LocalSkillsPipelineTests : IAsyncLifetime
         Assert.NotEqual(cancelled, none); // second cancel: "nothing to cancel" text from the skill
     }
 
+    [Fact]
+    public async Task Without_keys_free_question_gets_honest_not_configured_reply_not_an_error()
+    {
+        var pipeline = new AssistantPipeline(_mm, new PipelineOptions { SpeakReplies = false });
+        var lines = new List<ChatLine>();
+        var errors = new List<string>();
+        pipeline.LineAdded += lines.Add;
+        pipeline.ErrorOccurred += errors.Add;
+
+        var reply = await pipeline.HandleUserTextAsync("Расскажи про себя", speak: false);
+
+        Assert.NotNull(reply);
+        Assert.Contains("Мозги", reply);
+        Assert.Equal(AssistantState.Idle, pipeline.State);
+        Assert.Empty(errors);
+        Assert.Equal("Мозги не настроены", lines.Last().Meta);
+        Assert.Contains("NVIDIA_API_KEY", lines.Last().Text); // UI line carries the hint where to put a key
+        await Task.Delay(500);
+        Assert.Equal(0, await MessagesStored());
+    }
+
+    [Fact]
+    public async Task Broken_brain_module_gives_in_character_reply_and_reports_reason_separately()
+    {
+        await using var mm = new ModuleManager(new ModuleRegistry
+        {
+            Modules =
+            [
+                new ModuleDefinition
+                {
+                    Name = ModuleNames.Personality, Command = Py("personality"), Args = ["-m", "va_personality"],
+                    WorkingDirectory = Path.Combine(RepoRoot, "modules", "personality"),
+                    Env = new() { ["VA_DATA_DIR"] = _dataDir },
+                },
+                new ModuleDefinition
+                {
+                    Name = ModuleNames.Memory, Command = Py("memory"), Args = ["-m", "va_memory"],
+                    WorkingDirectory = Path.Combine(RepoRoot, "modules", "memory"),
+                    Env = new() { ["VA_DATA_DIR"] = _dataDir },
+                },
+                new ModuleDefinition
+                {
+                    Name = ModuleNames.Brain, Command = Py("brain"), Args = ["-c", "import sys; sys.exit(3)"],
+                    WorkingDirectory = _dataDirParent, RestartOnCrash = false, StartupTimeoutSeconds = 10,
+                },
+            ],
+        });
+        var pipeline = new AssistantPipeline(mm, new PipelineOptions { SpeakReplies = false });
+        var errors = new List<string>();
+        pipeline.ErrorOccurred += errors.Add;
+
+        var reply = await pipeline.HandleUserTextAsync("Расскажи про себя", speak: false);
+
+        Assert.Equal(AssistantPipeline.BrainDownText, reply);
+        Assert.Equal(AssistantState.Idle, pipeline.State);
+        Assert.Contains(errors, e => e.StartsWith("Мозги:"));
+    }
+
     private async Task<int> MessagesStored()
     {
         var r = await _mm.CallAsync(ModuleNames.Memory, MemoryTools.Stats, null, TimeSpan.FromSeconds(20));

@@ -15,7 +15,7 @@ T = TypeVar("T")
 class AllProvidersFailed(Exception):
     def __init__(self, attempts: list[dict[str, Any]]):
         details = "; ".join(f"{a['provider']}: {a['error']}" for a in attempts) or (
-            "no available providers (set NVIDIA_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY)")
+            "no available providers (set NVIDIA_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY or enable ollama)")
         super().__init__(f"All providers failed: {details}")
         self.attempts = attempts
 
@@ -111,6 +111,10 @@ class ProviderRouter:
                 out.append({"provider": n, "model": cfg.embed_model, "kind": "embed"})
         return out
 
+    def configured(self) -> list[str]:
+        """Providers that could be tried at all (cloud: key set; local: enabled)."""
+        return [n for n in self.order if self.providers[n].available]
+
     def status(self) -> dict[str, Any]:
         now = self._clock()
         return {
@@ -124,6 +128,7 @@ class ProviderRouter:
                     "circuit": "open" if self._in_cooldown(n) else "closed",
                     "last_error": self._last_error.get(n),
                     "model": getattr(getattr(self.providers[n], "cfg", None), "model", ""),
+                    "local": bool(getattr(getattr(self.providers[n], "cfg", None), "is_local", False)),
                 }
                 for n in self.order
             ],

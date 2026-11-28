@@ -1,6 +1,7 @@
 """LLM provider adapters: OpenAI-compatible (NVIDIA, OpenRouter) and Google Gemini."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -71,7 +72,7 @@ class _HttpProvider:
 
     @property
     def available(self) -> bool:
-        return bool(self.cfg.api_key)
+        return self.cfg.enabled and bool(self.cfg.api_key)
 
     @property
     def supports_embeddings(self) -> bool:
@@ -190,7 +191,70 @@ class GeminiProvider(_HttpProvider):
         return EmbedResult(vectors=[e["values"] for e in data.get("embeddings", [])], provider=self.name, model=model)
 
 
+class OllamaProvider(OpenAICompatProvider):
+    """Local OpenAI-compatible server (Ollama /v1 by default). No key; quick reachability probe first."""
+
+    PROBE_TTL_OK_S = 30.0
+    PROBE_TTL_FAIL_S = 10.0
+
+    def __init__(self, cfg: ProviderConfig, timeout_s: float = 60.0, client: httpx.AsyncClient | None = None,
+                 clock=time.monotonic):
+        super().__init__(cfg, timeout_s, client)
+        self._clock = clock
+        self._probe: tuple[bool, float, str] | None = None  # (ok, checked_at, error)
+
+    @property
+    def available(self) -> bool:
+        return self.cfg.enabled  # configured; reachability is checked lazily by probe()
+
+    def _headers(self) -> dict[str, str]:
+        key = self.cfg.api_key
+        return {**({"Authorization": f"Bearer {key}"} if key else {}), **self.cfg.extra_headers}
+
+    @property
+    def last_probe_error(self) -> str | None:
+        return self._probe[2] if self._probe and not self._probe[0] else None
+
+    async def probe(self) -> bool:
+        """GET {base_url}/models with a short timeout; result cached for a few seconds."""
+        now = self._clock()
+        if self._probe is not None:
+            ok, at, _ = self._probe
+            if now - at < (self.PROBE_TTL_OK_S if ok else self.PROBE_TTL_FAIL_S):
+                return ok
+        err = ""
+        try:
+            resp = await self._http().get(f"{self.cfg.base_url.rstrip('/')}/models", headers=self._headers(),
+                                          timeout=self.cfg.probe_timeout_s)
+            ok = resp.status_code < 400
+            if not ok:
+                err = f"HTTP {resp.status_code}"
+        except httpx.HTTPError as e:
+            ok, err = False, f"{type(e).__name__}"
+        self._probe = (ok, now, err)
+        return ok
+
+    async def _ensure_reachable(self) -> None:
+        if not await self.probe():
+            raise ProviderError(self.name, f"not reachable at {self.cfg.base_url} ({self.last_probe_error})",
+                                cooldown=True)
+
+    async def chat(self, messages, *, model=None, temperature=None, max_tokens=None) -> ChatResult:
+        await self._ensure_reachable()
+        try:
+            return await super().chat(messages, model=model, temperature=temperature, max_tokens=max_tokens)
+        except ProviderError:
+            self._probe = None  # re-check next time
+            raise
+
+    async def embed(self, texts: list[str]) -> EmbedResult:
+        await self._ensure_reachable()
+        return await super().embed(texts)
+
+
 def build_provider(cfg: ProviderConfig, timeout_s: float) -> Provider:
+    if cfg.kind == "ollama":
+        return OllamaProvider(cfg, timeout_s)
     if cfg.kind == "openai":
         return OpenAICompatProvider(cfg, timeout_s)
     if cfg.kind == "gemini":

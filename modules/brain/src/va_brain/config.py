@@ -28,7 +28,20 @@ DEFAULT_PROVIDERS: dict[str, dict] = {
         "model": "meta-llama/llama-3.3-70b-instruct:free",
         "embed_model": "",
     },
+    # Optional local OpenAI-compatible server (Ollama, LM Studio, llama.cpp server). No key needed.
+    # Off by default; when enabled and not listed in `order`, it is appended LAST (after the cloud).
+    "ollama": {
+        "kind": "ollama",
+        "base_url": "http://localhost:11434/v1",
+        "api_key_env": "OLLAMA_API_KEY",  # optional (e.g. a proxy in front of Ollama)
+        "model": "qwen2.5:7b-instruct",
+        "embed_model": "",
+        "enabled": False,
+        "probe_timeout_s": 1.5,
+    },
 }
+DEFAULT_ORDER = ["nvidia", "gemini", "openrouter"]
+LOCAL_KINDS = {"ollama"}
 
 
 @dataclass
@@ -40,6 +53,12 @@ class ProviderConfig:
     model: str
     embed_model: str = ""
     extra_headers: dict[str, str] = field(default_factory=dict)
+    enabled: bool = True
+    probe_timeout_s: float = 1.5  # local providers: quick reachability check before a chat
+
+    @property
+    def is_local(self) -> bool:
+        return self.kind in LOCAL_KINDS
 
     @property
     def api_key(self) -> str | None:
@@ -81,10 +100,20 @@ def load_config(path: Path | None = None) -> BrainConfig:
     for name, override in data.get("providers", {}).items():
         raw.setdefault(name, {}).update(override)
 
+    ollama = raw["ollama"]
+    ollama["enabled"] = _env_flag("BRAIN_OLLAMA", bool(ollama.get("enabled", False)))
+    if url := os.environ.get("OLLAMA_BASE_URL", "").strip():
+        ollama["base_url"] = url
+    if model := os.environ.get("OLLAMA_MODEL", "").strip():
+        ollama["model"] = model
+
     providers = {name: ProviderConfig(name=name, **cfg) for name, cfg in raw.items()}
-    order = data.get("order", list(DEFAULT_PROVIDERS))
+    order = list(data.get("order", DEFAULT_ORDER))
     if env_order := os.environ.get("BRAIN_PROVIDER_ORDER"):
         order = [p.strip() for p in env_order.split(",") if p.strip()]
+    for name, pc in providers.items():  # enabled local providers go last unless placed explicitly
+        if pc.is_local and pc.enabled and name not in order:
+            order.append(name)
     unknown = [p for p in order if p not in providers]
     if unknown:
         raise ValueError(f"Unknown providers in order: {unknown}")
