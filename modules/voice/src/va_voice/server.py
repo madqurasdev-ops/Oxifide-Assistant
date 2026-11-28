@@ -107,9 +107,10 @@ def create_app(engine: VoiceEngine | None = None) -> Any:
 
     @mcp.tool(name="models.preload")
     @expose_errors(*EXPECTED)
-    async def models_preload(components: list[str] | None = None) -> dict[str, Any]:
+    async def models_preload(ctx: Context, components: list[str] | None = None) -> dict[str, Any]:
         """Load models ahead of time: any of wake, vad, stt, tts (default: all)."""
-        return await anyio.to_thread.run_sync(lambda: eng.preload(components or ALL))
+        emit = _emitter(ctx)
+        return await anyio.to_thread.run_sync(lambda: eng.preload(components or ALL, emit))
 
     @mcp.tool(name="models.unload")
     @expose_errors(*EXPECTED)
@@ -119,9 +120,10 @@ def create_app(engine: VoiceEngine | None = None) -> Any:
 
     @mcp.tool(name="speak.to_file")
     @expose_errors(*EXPECTED)
-    async def speak_to_file(text: str, path: str) -> dict[str, Any]:
+    async def speak_to_file(ctx: Context, text: str, path: str) -> dict[str, Any]:
         """TTS into a WAV file (no playback)."""
-        return await anyio.to_thread.run_sync(lambda: eng.synthesize_to_file(text, path))
+        emit = _emitter(ctx)
+        return await anyio.to_thread.run_sync(lambda: eng.synthesize_to_file(text, path, emit))
 
     return mcp
 

@@ -7,7 +7,7 @@
   `ru_RU-denis-medium` (мужской). Причина фолбэка — в `models.status` → `tts.fallback.code`:
   `no_reference`, `coqui_tts_missing`, `no_cuda`, `xtts_model_missing`, `xtts_load_failed`, `xtts_failed`
   (упал во время синтеза — оставшиеся предложения договаривает Piper). Видно в `models.status` → `tts.fallback`
-  и в логе; отдельного события в контракте пока нет (`voice/error` — planned).
+  и в логе; при переходе уходит `notifications/voice/tts_fallback` с полями `from=xtts`, `to=piper`, `reason` (= fallback.code), `message`.
 - XTTS и Piper работают в **дочернем процессе** `python -m va_voice.tts_worker`. В процессе va-voice torch/onnxruntime
   не импортируются; `models.unload {components:["tts"]}` или простой `tts.unload_after_s` убивает воркер — RAM/VRAM возвращаются целиком.
 - Стриминг: текст делится на предложения (≤180 символов, лимит XTTS для ru — 182), предложение N играет, пока

@@ -232,7 +232,14 @@ def main() -> None:
                 worker.synth(req)
         except Exception as e:
             traceback.print_exc()
-            code = "cuda_oom" if "out of memory" in str(e).lower() else "exception"
+            oom = "out of memory" in str(e).lower()
+            if req.get("op") == "load":
+                code = "no_cuda" if "cuda" in str(e).lower() and "not available" in str(e).lower() else (
+                    "xtts_load_failed" if worker.engine == "xtts" else "piper_load_failed")
+            else:
+                code = "cuda_oom" if oom else "xtts_failed" if worker.engine == "xtts" else "exception"
+            if oom and req.get("op") == "load":
+                code = "xtts_load_failed" if worker.engine == "xtts" else code
             chan.send({"type": "error", "id": req.get("id"), "code": code, "message": f"{type(e).__name__}: {e}"})
     proto.close()
     os._exit(0)  # skip slow torch/CUDA teardown

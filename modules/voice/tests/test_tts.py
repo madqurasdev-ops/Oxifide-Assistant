@@ -244,10 +244,15 @@ def test_voice_engine_speak_reports_fallback_and_stops(tmp_path):
     res = eng.speak("Привет, путник. Как дела наверху?", emit=lambda e, d: events.append((e, d)))
     assert res["status"] == "done"
     names = [e for e, _ in events]
-    assert names == ["voice/tts_audio_start", "voice/tts_audio_end"]
-    assert events[0][1]["utterance_id"] == events[1][1]["utterance_id"] == res["utterance_id"]
-    assert eng.status()["tts"]["fallback"]["code"] == "no_reference"
-    assert eng.status()["tts"]["engine_active"] == "piper"
+    assert names == ["voice/tts_fallback", "voice/tts_audio_start", "voice/tts_audio_end"]
+    fb = events[0][1]
+    assert fb == {"from": "xtts", "to": "piper", "reason": "no_reference", "message": fb["message"]}
+    assert "reference" in fb["message"]
+    assert events[1][1]["utterance_id"] == events[2][1]["utterance_id"] == res["utterance_id"]
+    tts = eng.status()["tts"]
+    assert tts["engine_requested"] == "auto" and tts["engine_active"] == "piper"
+    assert tts["fallback"]["code"] == "no_reference" and tts["fallback"]["message"] == fb["message"]
+    assert tts["fallback"]["ts"] and tts["reference_set"] is False and tts["backend"]
     threading.Timer(0.1, eng.stop_speaking).start()
     assert eng.speak(" ".join(["Длинная фраза для остановки."] * 40))["status"] == "stopped"
 
@@ -274,6 +279,9 @@ FAKE_WORKER = textwrap.dedent('''
         if req["op"] == "load":
             if req["device"] == "nocuda":
                 send({"type": "error", "code": "no_cuda", "message": "no GPU"}); continue
+            if req["device"] == "broken":
+                send({"type": "error", "code": "exception", "message":
+                      "UnpicklingError: Weights only load failed. weights_only=True. Unsupported operand 205"}); continue
             send({"type": "ready", "device": "cuda", "sample_rate": 24000, "latents": "computed",
                   "ref_seconds": 12.5, "warnings": [], "total_s": 0.1, "key": req["cache_key"]})
         elif req["op"] == "synth":
@@ -355,3 +363,43 @@ def test_pronunciations_whole_words_and_config_extra():
     from va_voice.textsplit import apply_pronunciations
     assert apply_pronunciations("Станция ВДНХ, АКМ и АК.") == "Станция Вэ-Дэ-Эн-Ха, АКМ и А-Ка."
     assert apply_pronunciations("Полис", {"Полис": "Пóлис"}) == "Пóлис"
+
+
+
+def test_broken_model_maps_to_xtts_load_failed(tmp_path):
+    """Truncated model.pth: worker may send code=exception (UnpicklingError); client must report xtts_load_failed."""
+    cfg = cfg_with(tmp_path, device="broken")
+    with pytest.raises(TtsUnavailable) as e:
+        XttsBackend(cfg, collect_reference_files(str(ref_dir(tmp_path))), popen=fake_popen(tmp_path))
+    assert e.value.code == "xtts_load_failed"
+    assert "corrupt" in e.value.message or "UnpicklingError" in e.value.message
+
+
+def test_broken_model_fallback_event_and_status(tmp_path, monkeypatch):
+    monkeypatch.setattr("va_voice.tts.coqui_installed", lambda: True)
+    monkeypatch.setenv("VA_VOICE_REF", str(ref_dir(tmp_path)))
+
+    def xf(c, refs):
+        raise TtsUnavailable("xtts_load_failed", "model file is corrupt or truncated (torch UnpicklingError / weights_only)")
+
+    cfg = cfg_with(tmp_path, engine="xtts")
+    eng = VoiceEngine(cfg)
+    eng.tts, _ = make_tts(cfg, xtts=None)
+    eng.tts._xtts_factory = xf
+    eng.tts._piper_factory = lambda c: FakeBackend("piper", 22050, delay=0.01)
+    events = []
+    st = eng.preload(["tts"], emit=lambda e, d: events.append((e, d)))
+    tts = st["tts"]
+    assert tts["engine_active"] == "piper"
+    assert tts["fallback"]["code"] == "xtts_load_failed"
+    assert events == [("voice/tts_fallback",
+                       {"from": "xtts", "to": "piper", "reason": "xtts_load_failed",
+                        "message": tts["fallback"]["message"]})]
+
+
+def test_models_status_tts_shape_without_load(tmp_path):
+    eng = VoiceEngine(cfg_with(tmp_path, engine="auto"))
+    tts = eng.status()["tts"]
+    assert set(tts) >= {"engine_requested", "engine_active", "fallback", "reference_set", "backend"}
+    assert tts["engine_requested"] == "auto" and tts["engine_active"] is None
+    assert tts["fallback"] is None and tts["backend"] is None

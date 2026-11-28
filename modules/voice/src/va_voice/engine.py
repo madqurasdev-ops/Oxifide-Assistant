@@ -57,10 +57,41 @@ class VoiceEngine:
             self._vad = build_vad(self.cfg.vad)
         return self._vad
 
-    def preload(self, names: list[str]) -> dict[str, Any]:
-        for n in names:
-            self.vad() if n == "vad" else self.components[n].get()
-        return self.status()
+
+    @staticmethod
+    def tts_fallback_event(fb: Any) -> dict[str, Any]:
+        """Payload of notifications/voice/tts_fallback (shared/contracts/voice.json)."""
+        return {"from": "xtts", "to": "piper", "reason": fb.code, "message": fb.message}
+
+    def _bind_tts_fallback(self, emit: Emit) -> tuple[Any, Any]:
+        """Queue fallback notices and flush them on this thread (MCP notifications are not safe from the player)."""
+        bucket: list[Any] = []
+        tts: Any = self.tts
+        if hasattr(tts, "on_fallback"):
+            tts.on_fallback = bucket.append
+
+        def flush() -> None:
+            while bucket:
+                fb = bucket.pop(0)
+                log.warning("TTS fell back to Piper (%s): %s", fb.code, fb.message)
+                emit("voice/tts_fallback", self.tts_fallback_event(fb))
+
+        def unbind() -> None:
+            if hasattr(tts, "on_fallback"):
+                tts.on_fallback = None
+
+        return flush, unbind
+
+    def preload(self, names: list[str], emit: Emit | None = None) -> dict[str, Any]:
+        emit = emit or (lambda e, d: None)
+        flush, unbind = self._bind_tts_fallback(emit)
+        try:
+            for n in names:
+                self.vad() if n == "vad" else self.components[n].get()
+            flush()
+            return self.status()
+        finally:
+            unbind()
 
     def unload(self, names: list[str]) -> dict[str, Any]:
         for n in names:
@@ -190,35 +221,27 @@ class VoiceEngine:
         with self._speak_lock:
             self._stop_speaking.clear()
             self.activity = "synthesizing"
-            fallbacks: list[Any] = []  # MCP notifications can only be sent from this (anyio worker) thread
-            tts: Any = self.tts
-            tts.on_fallback = fallbacks.append
-
-            def flush_fallbacks() -> None:
-                while fallbacks:
-                    fb = fallbacks.pop(0)
-                    # No contract event for this yet (voice/error is "planned"): reported via models.status -> tts.fallback.
-                    # Docking point: emit voice/error {code: "tts_fallback.<code>", message} once the contract allows it.
-                    log.warning("speak: TTS fell back to Piper (%s): %s", fb.code, fb.message)
+            flush, unbind = self._bind_tts_fallback(emit)
 
             def started() -> None:
                 self.activity = "speaking"
-                flush_fallbacks()
+                flush()
                 emit("voice/tts_audio_start", {"utterance_id": uid})
 
             try:
+                tts: Any = self.tts
                 if hasattr(tts, "stream"):
                     tts.get()  # load (or fall back) here so a fallback event goes out before audio
-                    flush_fallbacks()
+                    flush()
                     chunks = tts.stream(text, self._stop_speaking, speed)
                 else:  # any object with synthesize(text) -> (pcm, rate)
                     chunks = iter([tts.synthesize(text)])
                 status, seconds = play_pipelined(chunks, self._speaker, self._stop_speaking, on_start=started)
-                flush_fallbacks()
+                flush()
                 emit("voice/tts_audio_end", {"utterance_id": uid, "status": status})
                 return {"utterance_id": uid, "status": status, "duration_s": seconds}
             finally:
-                tts.on_fallback = None
+                unbind()
                 self.activity = "idle"
 
     def voices(self) -> list[dict[str, Any]]:
@@ -235,7 +258,13 @@ class VoiceEngine:
                               "current": xtts_active})
         return voices
 
-    def synthesize_to_file(self, text: str, path: str) -> dict[str, Any]:
-        pcm, rate = self.tts.synthesize(text)
-        write_wav(path, pcm, rate)
-        return {"path": path, "duration_s": round(len(pcm) / 2 / rate, 2)}
+    def synthesize_to_file(self, text: str, path: str, emit: Emit | None = None) -> dict[str, Any]:
+        emit = emit or (lambda e, d: None)
+        flush, unbind = self._bind_tts_fallback(emit)
+        try:
+            pcm, rate = self.tts.synthesize(text)
+            flush()
+            write_wav(path, pcm, rate)
+            return {"path": path, "duration_s": round(len(pcm) / 2 / rate, 2)}
+        finally:
+            unbind()

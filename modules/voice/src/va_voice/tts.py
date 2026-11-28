@@ -54,6 +54,20 @@ def _src_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+# Codes the worker may report on load that already match the contract / preflight.
+STABLE_LOAD_CODES = {"no_cuda", "coqui_tts_missing", "xtts_model_missing", "no_reference", "piper_missing"}
+
+
+def classify_load_error(engine: str, code: str | None, message: str) -> tuple[str, str]:
+    """Map a worker load failure onto a stable fallback code (never a raw 'exception')."""
+    message = message or ""
+    if "UnpicklingError" in message or "weights_only" in message:
+        message = "model file is corrupt or truncated (torch UnpicklingError / weights_only)"
+    if code in STABLE_LOAD_CODES:
+        return code, message
+    return f"{engine}_load_failed", message
+
+
 class WorkerClient:
     """Talks to `python -m va_voice.tts_worker` (framed JSON + PCM over pipes). close() kills it = frees RAM/VRAM."""
 
@@ -89,7 +103,8 @@ class WorkerClient:
             raise TtsUnavailable(f"{self.name}_load_failed", f"{type(e).__name__}: {e}") from e
         if head.get("type") != "ready":
             self.close()
-            raise TtsUnavailable(head.get("code", f"{self.name}_load_failed"), head.get("message", str(head)))
+            code, message = classify_load_error(self.name, head.get("code"), head.get("message", str(head)))
+            raise TtsUnavailable(code, message)
         self.ready = head
         self.sample_rate = int(head.get("sample_rate", self.sample_rate))
 
@@ -344,11 +359,12 @@ class TextToSpeech(LazyComponent):
         return self._piper_factory(self.cfg)
 
     def _set_fallback(self, code: str, message: str) -> None:
+        changed = self.fallback is None or self.fallback.code != code
         self.fallback = Fallback(code, message, time.time())
         if code in STICKY_FALLBACKS:
             self._sticky = self.fallback
         log.warning("TTS fallback to Piper (%s): %s", code, message)
-        if self.on_fallback:
+        if changed and self.on_fallback:
             try:
                 self.on_fallback(self.fallback)
             except Exception:
