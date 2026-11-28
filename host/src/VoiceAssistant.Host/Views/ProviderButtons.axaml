@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VoiceAssistant.Host.ViewModels"
+             x:Class="VoiceAssistant.Host.Views.ProviderButtons"
+             x:DataType="vm:SettingsViewModel">
+  <!-- NVIDIA / Gemini / OpenRouter + key status (never the key itself). Shared by «Статус» and «Настройки». -->
+  <ItemsControl ItemsSource="{Binding Providers}">
+    <ItemsControl.ItemsPanel>
+      <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+    </ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate>
+      <DataTemplate x:DataType="vm:ProviderOptionViewModel">
+        <Button Theme="{StaticResource Btn.Provider}" Margin="2,0" Classes.selected="{Binding IsSelected}"
+                Command="{Binding SelectCommand}">
+          <StackPanel Spacing="0" HorizontalAlignment="Center">
+            <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock Text="{Binding KeyText}" FontSize="8.5" FontWeight="Normal" Opacity="0.75"
+                       HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

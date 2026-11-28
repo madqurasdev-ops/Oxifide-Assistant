@@ -1,5 +1,6 @@
 """Negative tests: the contract checker must catch divergences (stdlib + pytest only)."""
 import copy
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -57,6 +58,20 @@ def test_host_scan_detects_wrong_module_and_literal(tmp_path):
     assert len(errs) == 3, errs
 
 
+def test_host_scan_checks_tool_bridge_registrations(tmp_path):
+    """Function-calling tools are registered with generated constants, like CallAsync."""
+    root = tmp_path
+    shutil.copytree(cl.ROOT / "docs", root / "docs")
+    src = root / "host" / "src" / "X"
+    src.mkdir(parents=True)
+    (src / "Tools.cs").write_text(
+        'pipeline.Tools.Register(ModuleNames.Memory, MemoryTools.Remember, "ok");\n'
+        'pipeline.Tools.Register(ModuleNames.Memory, "remember", "literal");\n'
+        'pipeline.Tools.Register(ModuleNames.Brain, MemoryTools.Remember, "wrong module");\n', encoding="utf-8")
+    errs = cl.check_host_calls(cl.load_all(), root)
+    assert len(errs) == 2, errs
+
+
 def test_new_module_is_discovered_from_its_contract_file(tmp_path):
     """Adding e.g. modules/music = drop shared/contracts/music.json (+ host/modules.json entry)."""
     shutil.copytree(cl.ROOT / "shared", tmp_path / "shared")
@@ -73,3 +88,17 @@ def test_new_module_is_discovered_from_its_contract_file(tmp_path):
     assert 'public const string Play = "play";' in cl.csharp(contracts, cl.load_common())
     music["tools"]["play"]["origin"] = "§7"
     assert any("not described in ARCHITECTURE" in e for e in cl.check_architecture(contracts))
+
+
+def test_secondary_process_is_allowed_in_the_registry(tmp_path):
+    """voice-wake is a process of voice.json, not a new contract module — the registry may list it."""
+    def write(names):
+        (tmp_path / "host").mkdir(exist_ok=True)
+        (tmp_path / "host" / "modules.json").write_text(
+            json.dumps({"modules": [{"name": n, "command": ["x"]} for n in names]}), encoding="utf-8")
+
+    write(list(cl.MODULES) + ["voice-wake"])
+    assert cl.check_module_registry(tmp_path) == []
+    write(list(cl.MODULES) + ["unknown-wake"])
+    errs = cl.check_module_registry(tmp_path)
+    assert any("unknown-wake" in e for e in errs), errs

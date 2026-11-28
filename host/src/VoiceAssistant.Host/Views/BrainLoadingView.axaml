@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VoiceAssistant.Host.ViewModels"
+             xmlns:conv="using:VoiceAssistant.Host.Converters"
+             x:Class="VoiceAssistant.Host.Views.BrainLoadingView"
+             x:DataType="vm:BrainLoadingViewModel"
+             Background="{DynamicResource Brush.Bg.App}">
+  <!-- Cold start of «Мозги» (UI-SPEC §8.6): plain panel, linear bar, no masks or decorative visuals. -->
+  <Grid RowDefinitions="2,*">
+    <Border Background="{DynamicResource Brush.TopEdge}"/>
+    <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+      <TextBlock Classes="label" Text="МОДУЛЬ" HorizontalAlignment="Center"/>
+      <TextBlock Text="МОЗГИ" FontSize="32" FontWeight="SemiBold" LetterSpacing="4" HorizontalAlignment="Center"/>
+      <TextBlock Classes="muted" FontSize="12" Text="{Binding Message}" HorizontalAlignment="Center"/>
+      <Border Width="240" Height="6" Background="{DynamicResource Brush.Bg.Sunken}"
+              BorderBrush="{DynamicResource Brush.Line.Default}" BorderThickness="1" HorizontalAlignment="Center">
+        <Border HorizontalAlignment="Left" Background="{DynamicResource Brush.Accent.Default}"
+                Width="{Binding Progress, Converter={x:Static conv:ValueConverters.BarWidth}, ConverterParameter=238}"/>
+      </Border>
+      <TextBlock Classes="mono" FontSize="10.5" Text="{Binding Caption}" HorizontalAlignment="Center"
+                 Foreground="{DynamicResource Brush.Accent.Default}"/>
+    </StackPanel>
+  </Grid>
+</UserControl>

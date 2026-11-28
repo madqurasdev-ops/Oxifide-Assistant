@@ -7,7 +7,7 @@ Static checks (always):
   * contract files are well-formed, $refs resolve, versions agree;
   * every tool named in ARCHITECTURE.md §7 is in the contract (implemented or planned), origin=§7/extension is honest;
   * generated mcp-contracts.json and host ContractNames.g.cs are up to date;
-  * host/modules.json registers exactly the contract modules;
+  * host/modules.json registers the contract modules (plus optional secondary processes such as voice-wake);
   * host call sites use CallAsync(ModuleNames.X, XTools.Y, …) with an implemented tool of the same module;
   * module sources emit only implemented events and never import another module;
   * the host test fake brain only exposes brain contract tools (+ test helpers).

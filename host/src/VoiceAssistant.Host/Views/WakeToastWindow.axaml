@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VoiceAssistant.Host.ViewModels"
+        xmlns:c="using:VoiceAssistant.Host.Controls"
+        x:Class="VoiceAssistant.Host.Views.WakeToastWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Артём"
+        Width="340" Height="72"
+        SystemDecorations="None" CanResize="False" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        Background="Transparent" TransparencyLevelHint="Transparent"
+        WindowStartupLocation="Manual">
+  <!-- Shown on «Артём» only while the Mainframe is hidden (UI-SPEC §8.5). Click opens the Mainframe. -->
+  <Border Name="Root" Background="{DynamicResource Brush.Bg.App}" BorderBrush="{DynamicResource Brush.Line.Default}"
+          BorderThickness="1" CornerRadius="4" ClipToBounds="True" Cursor="Hand">
+    <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+    <Grid RowDefinitions="1.5,*">
+      <Border Background="{DynamicResource Brush.TopEdge}"/>
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="10,0,6,0">
+        <c:LampIndicator Width="34" Height="34" State="{Binding LampState}" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Margin="10,0,4,0" VerticalAlignment="Center" Spacing="1">
+          <TextBlock Text="{Binding ToastTitle}" FontSize="13" FontWeight="SemiBold"/>
+          <TextBlock Classes="muted" Text="{Binding ToastText}" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Button Grid.Column="2" Theme="{StaticResource Btn.Icon}" Width="24" Height="24" Padding="5"
+                VerticalAlignment="Center" Command="{Binding HideToastCommand}" ToolTip.Tip="Закрыть">
+          <c:StrokeIcon Data="{StaticResource Icon.Close}"/>
+        </Button>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

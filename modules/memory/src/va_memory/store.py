@@ -178,6 +178,31 @@ class MemoryStore:
         with self._lock, self._db:
             return self._db.execute("DELETE FROM memories WHERE id=?", (memory_id,)).rowcount > 0
 
+    def latest_memory(self, session_id: str | None = None) -> Memory | None:
+        """Newest memory row (any kind); with session_id — newest of that session."""
+        sql = "SELECT id, kind, session_id, text, 0.0, created_at FROM memories"
+        args: tuple = ()
+        if session_id is not None:
+            sql += " WHERE session_id=?"
+            args = (session_id,)
+        with self._lock:
+            row = self._db.execute(sql + " ORDER BY id DESC LIMIT 1", args).fetchone()
+        return Memory(*row) if row else None
+
+    def last_summary_ts(self) -> float | None:
+        with self._lock:
+            row = self._db.execute("SELECT MAX(created_at) FROM memories WHERE kind='summary'").fetchone()
+        return row[0] if row and row[0] is not None else None
+
+    def clear_all(self) -> dict[str, int]:
+        """Delete every memory, summary, dialog message and pending summarize request (one transaction)."""
+        with self._lock, self._db:
+            summaries = self._db.execute("SELECT COUNT(*) FROM memories WHERE kind='summary'").fetchone()[0]
+            memories = self._db.execute("DELETE FROM memories").rowcount
+            messages = self._db.execute("DELETE FROM messages").rowcount
+            self._db.execute("DELETE FROM pending_summaries")
+        return {"deleted_memories": memories, "deleted_summaries": summaries, "deleted_messages": messages}
+
     def search(self, query_vec: list[float], space: str, k: int = 5, min_score: float = 0.0,
                exclude_ids: set[int] | None = None, kinds: list[str] | None = None) -> list[Memory]:
         """Brute-force cosine search (fine for v1 scale; TODO: sqlite-vec when memory grows)."""

@@ -1,10 +1,31 @@
 {
   // Module registry. Paths are relative to this file. Commands with a slash are resolved
   // against workingDirectory. Env values here are NOT for secrets (use ../.env).
-  // Every entry must have a contract shared/contracts/<name>.json (checked by scripts/check_contracts.py).
+  // Every contract module must have an entry. A secondary process of a contract (voice-wake of voice.json)
+  // may have its own entry (same cwd, different -m). Checked by scripts/check_contracts.py.
   // Idle order per ARCHITECTURE §5.2: brain/personality first, memory a bit later (finishes embeddings).
+  // Voice is never idle-stopped while the wake-word loop runs (host sets KeepAlive); otherwise after idleTimeoutSeconds.
   "idleCheckIntervalSeconds": 5,
+  // §5.2 supervisor: MCP ping every N s, kill after 3 misses; restart backoff 1,2,4…30 s, max 3 restarts per 5 min.
+  "healthCheckIntervalSeconds": 10,
+  "healthCheckTimeoutSeconds": 5,
+  "healthFailuresBeforeRestart": 3,
+  "restartBackoffMaxSeconds": 30,
+  "maxRestarts": 3,
+  "restartWindowSeconds": 300,
   "modules": [
+    {
+      "name": "voice-wake",
+      "displayName": "Wake-word",
+      "workingDirectory": "../modules/voice",
+      "command": ".venv/bin/python",
+      "commandWindows": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "va_voice.wake_server"],
+      "idleTimeoutSeconds": 30,
+      "autostart": false,
+      "restartOnCrash": true,
+      "env": {}
+    },
     {
       "name": "voice",
       "displayName": "Голос",
@@ -52,6 +73,18 @@
       "autostart": false,
       "restartOnCrash": true,
       "startupTimeoutSeconds": 30
+    },
+    {
+      "name": "music",
+      "displayName": "Музыка",
+      "workingDirectory": "../modules/music",
+      "command": ".venv/bin/python",
+      "commandWindows": ".venv\\Scripts\\python.exe",
+      "args": ["-m", "va_music"],
+      "idleTimeoutSeconds": 120,
+      "autostart": false,
+      "restartOnCrash": true,
+      "startupTimeoutSeconds": 20
     }
   ]
 }

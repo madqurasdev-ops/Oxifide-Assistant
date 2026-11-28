@@ -164,4 +164,16 @@ class MemoryService:
         return {"updated": updated}
 
     def stats(self) -> dict[str, Any]:
-        return {**self.store.stats(), "embedding_space": self.embedder.space if self.embedder else "external"}
+        return {**self.store.stats(), "embedding_space": self.embedder.space if self.embedder else "external",
+                "last_summary_at": iso(self.store.last_summary_ts())}
+
+    def forget_last(self, session_id: str | None = None) -> dict[str, Any]:
+        m = self.store.latest_memory(session_id)
+        if m is None:
+            return {"deleted": False, "id": None, "kind": None}
+        return {"deleted": self.store.delete_memory(m.id), "id": str(m.id), "kind": m.kind}
+
+    def clear(self, confirm: bool = False) -> dict[str, Any]:
+        if confirm is not True:
+            raise ValueError("clear удаляет всю память: нужен confirm=true")
+        return self.store.clear_all()
