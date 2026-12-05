@@ -1,6 +1,7 @@
 """Personality configuration: defaults < personality.toml < persona overrides saved at runtime."""
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import tomllib
@@ -8,24 +9,45 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SYSTEM_PROMPT = (
-    "Ты — {name}, голосовой ассистент-компаньон на компьютере пользователя.\n"
-    "Язык ответа: {language}. Стиль: {style}.\n"
-    "Не выдумывай факты о пользователе; если не знаешь — спроси."
-)
+from .defaults import load_persona_defaults
+
+log = logging.getLogger("va_personality.config")
+
+_DEFAULTS = load_persona_defaults()  # Артём from defaults/artem.md (resolved relative to the package, not cwd)
+DEFAULT_NAME = _DEFAULTS.name
+DEFAULT_SYSTEM_PROMPT = _DEFAULTS.system_prompt
+DEFAULT_STYLE = "спокойно, коротко, по делу; без эмодзи; удобно для озвучки"
+
+# Pre-Артём defaults ("Мира"). Values equal to these in an old, unversioned persona.override.json are
+# treated as stale defaults, not as an explicit user choice (see PersonalityService._load_persona).
+LEGACY_DEFAULTS: dict[str, Any] = {
+    "name": "Мира",
+    "style": "дружелюбно, коротко, по делу; без эмодзи; удобно для озвучки",
+    "system_prompt": (
+        "Ты — {name}, голосовой ассистент-компаньон на компьютере пользователя.\n"
+        "Язык ответа: {language}. Стиль: {style}.\n"
+        "Не выдумывай факты о пользователе; если не знаешь — спроси."
+    ),
+}
+LEGACY_STYLES = {LEGACY_DEFAULTS["style"],
+                 "дружелюбно, коротко, по делу; без эмодзи; отвечай так, чтобы было удобно слушать голосом"}
 
 
 @dataclass
 class Persona:
-    name: str = "Мира"
+    name: str = DEFAULT_NAME
     language: str = "ru"
-    style: str = "дружелюбно, коротко, по делу; без эмодзи; удобно для озвучки"
+    style: str = DEFAULT_STYLE
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     temperature: float = 0.7
     max_tokens: int = 400
 
     def render(self) -> str:
-        return self.system_prompt.format(name=self.name, language=self.language, style=self.style)
+        # Plain replacement instead of str.format: user/markdown prompts may contain literal braces.
+        out = self.system_prompt
+        for key, value in (("name", self.name), ("language", self.language), ("style", self.style)):
+            out = out.replace("{" + key + "}", str(value))
+        return out
 
     def patched(self, patch: dict[str, Any]) -> "Persona":
         allowed = {f.name for f in fields(self)}
@@ -36,33 +58,20 @@ class Persona:
 
 
 @dataclass
-class MemorySettings:
-    db_path: str = ""
-    recent_messages: int = 12
-    summarize_after: int = 24
-    keep_recent: int = 8
-    top_k: int = 4
-    min_score: float = 0.25
-    embed_turns: bool = True
+class LoreSettings:
+    """Optional world notes appended to the system prompt (defaults/artem_lore.md)."""
 
-
-@dataclass
-class EmbeddingSettings:
-    mode: str = "local-hash"  # local-hash | fastembed | external
-    fastembed_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    hash_dim: int = 256
+    enabled: str = "auto"  # auto (only while the persona is the default Артём) | always | off
+    file: str = ""  # empty = <defaults dir>/artem_lore.md
+    max_tokens: int = 600  # estimated (≈3 chars per token for Russian)
+    select: str = "relevant"  # relevant (intro + sections/examples closest to the user's text) | truncate
 
 
 @dataclass
 class PersonalityConfig:
     persona: Persona = field(default_factory=Persona)
-    memory: MemorySettings = field(default_factory=MemorySettings)
-    embedding: EmbeddingSettings = field(default_factory=EmbeddingSettings)
+    lore: LoreSettings = field(default_factory=LoreSettings)
     data_dir: Path = field(default_factory=lambda: default_data_dir())
-
-    @property
-    def db_path(self) -> Path:
-        return Path(self.memory.db_path).expanduser() if self.memory.db_path else self.data_dir / "personality.sqlite3"
 
     @property
     def persona_override_path(self) -> Path:
@@ -86,8 +95,7 @@ def load_config(path: Path | None = None) -> PersonalityConfig:
     if path is not None:
         with open(path, "rb") as f:
             data = tomllib.load(f)
-    return PersonalityConfig(
-        persona=Persona(**data.get("persona", {})),
-        memory=MemorySettings(**data.get("memory", {})),
-        embedding=EmbeddingSettings(**data.get("embedding", {})),
-    )
+    for moved in ("memory", "embedding"):
+        if moved in data:
+            log.warning("[%s] in personality.toml is ignored: memory moved to modules/memory (memory.toml)", moved)
+    return PersonalityConfig(persona=Persona(**data.get("persona", {})), lore=LoreSettings(**data.get("lore", {})))

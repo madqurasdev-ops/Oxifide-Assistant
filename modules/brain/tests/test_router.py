@@ -163,3 +163,21 @@ def test_config_env_order(monkeypatch, tmp_path):
     assert cfg.order == ["gemini", "nvidia"]
     assert cfg.providers["gemini"].model == "gemini-x"
     assert cfg.providers["nvidia"].base_url.startswith("https://integrate.api.nvidia.com")
+
+
+async def test_preferred_provider_first_then_fallback():
+    a, b = FakeProvider("a"), FakeProvider("b", fail=ProviderError("b", "429", status=429, cooldown=True))
+    r = await make(a, b).chat(MSG, preferred="b")
+    assert r.provider == "a" and [x["provider"] for x in r.attempts] == ["b", "a"]
+
+
+def test_status_reports_circuit_and_last_error():
+    import asyncio
+
+    clock = Clock()
+    a, b = FakeProvider("a", fail=ProviderError("a", "429", status=429, cooldown=True)), FakeProvider("b")
+    router = make(a, b, clock=clock)
+    asyncio.run(router.chat(MSG))
+    st = {p["name"]: p for p in router.status()["providers"]}
+    assert st["a"]["circuit"] == "open" and "429" in st["a"]["last_error"]
+    assert st["b"]["circuit"] == "closed" and st["b"]["last_error"] is None

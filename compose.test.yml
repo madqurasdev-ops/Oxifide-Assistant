@@ -1,0 +1,40 @@
+# Oxifide-Assistant — tests in Docker (CPU). Not for running the assistant on the desktop
+# (microphone and GPU work natively; see README / docs/INSTALL-WINDOWS.md).
+#   scripts/docker_test.sh                          # build once, run every service, non-zero exit on any failure
+#   docker compose -f compose.test.yml run --rm memory
+# All services share one image (docker/test.Dockerfile, target "test"), so it is built once.
+name: oxifide-test
+
+x-test: &test
+  image: oxifide-assistant/test:local
+  build:
+    context: .
+    dockerfile: docker/test.Dockerfile
+    target: test
+  environment:
+    VA_DATA_DIR: /tmp/va-data   # throwaway; no API keys — tests never call cloud providers
+  network_mode: none
+
+x-module: &module
+  <<: *test
+  # module venv (modules/<m>/.venv) like setup_dev.sh: lint + unit tests + tests/test_contract.py
+  command: ["sh", "-c", ". .venv/bin/activate && ruff check . && python -m pytest -q -p no:cacheprovider"]
+
+services:
+  brain:
+    <<: *module
+    working_dir: /app/modules/brain
+  personality:
+    <<: *module
+    working_dir: /app/modules/personality
+  memory:
+    <<: *module
+    working_dir: /app/modules/memory
+  voice:
+    <<: *module
+    working_dir: /app/modules/voice
+  contracts:
+    <<: *test
+    working_dir: /app
+    # repo lint + checker self-tests + full check_contracts (static and runtime: starts every module server)
+    command: ["sh", "-c", "ruff check . && python -m pytest -q -p no:cacheprovider scripts/tests && python scripts/check_contracts.py"]

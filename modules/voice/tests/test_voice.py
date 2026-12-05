@@ -112,10 +112,14 @@ def test_listen_without_wake_transcribes():
     eng._mic_factory = ToneMic
     eng.stt = FakeStt()
     events = []
-    res = eng.listen(wait_for_wake=False, emit=lambda e, d: events.append(e))
-    assert res["status"] == "ok" and res["text"] == "привет"
+    res = eng.listen(wait_for_wake=False, emit=lambda e, d: events.append((e, d.get("state"))))
+    assert res["status"] == "ok" and res["text"] == "привет" and res["utterance_id"]
     assert eng.stt.audio_len > 0
-    assert events == ["voice.speech_started", "voice.speech_ended"]
+    assert events == [("voice/vad", "speech"), ("voice/vad", "silence"), ("voice/final_transcript", None)]
+    # transcribe(utterance_id) re-runs STT on the stored utterance
+    assert eng.transcribe_utterance(res["utterance_id"])["text"] == "привет"
+    with pytest.raises(KeyError):
+        eng.transcribe_utterance("nope")
 
 
 def test_listen_no_speech_and_cancel():
@@ -131,6 +135,9 @@ def test_listen_no_speech_and_cancel():
 def test_speak_and_stop():
     eng = make_engine()
     eng.tts = FakeTts()
-    assert eng.speak("x")["status"] == "done"
+    events = []
+    res = eng.speak("x", emit=lambda e, d: events.append(e))
+    assert res["status"] == "done" and res["utterance_id"]
+    assert events == ["voice/tts_audio_start", "voice/tts_audio_end"]
     threading.Timer(0.2, eng.stop_speaking).start()
     assert eng.speak("x")["status"] == "stopped"

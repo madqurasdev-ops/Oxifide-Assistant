@@ -23,7 +23,8 @@ public sealed class McpClient : IAsyncDisposable
     private Task? _stderrLoop;
 
     public string Name { get; }
-    public int ProcessId => _process.Id;
+    /// <summary>Captured at start: stays readable after the process exited/was disposed.</summary>
+    public int ProcessId { get; }
     public bool IsRunning => !_process.HasExited;
     public McpServerInfo? ServerInfo { get; private set; }
 
@@ -36,6 +37,7 @@ public sealed class McpClient : IAsyncDisposable
     {
         Name = name;
         _process = process;
+        ProcessId = process.Id;
     }
 
     public static async Task<McpClient> StartAsync(string name, ProcessStartInfo psi, TimeSpan initTimeout,
@@ -54,6 +56,8 @@ public sealed class McpClient : IAsyncDisposable
 
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         if (!process.Start()) throw new McpException($"Failed to start module '{name}' ({psi.FileName})");
+        // Windows: tie the module (and the python.exe a venv launcher spawns) to the host's lifetime.
+        Platform.ChildProcessJob.TryAdd(process);
 
         var client = new McpClient(name, process);
         process.Exited += (_, _) => client.OnExited();
@@ -87,6 +91,10 @@ public sealed class McpClient : IAsyncDisposable
             result.GetProperty("protocolVersion").GetString() ?? ProtocolVersion);
         await NotifyAsync("notifications/initialized", null).ConfigureAwait(false);
     }
+
+    /// <summary>MCP ping (liveness of the server's event loop, not just of the process).</summary>
+    public Task PingAsync(TimeSpan timeout, CancellationToken ct = default) =>
+        RequestAsync("ping", null, timeout, ct);
 
     public async Task<IReadOnlyList<McpTool>> ListToolsAsync(CancellationToken ct = default)
     {
@@ -132,7 +140,9 @@ public sealed class McpClient : IAsyncDisposable
         if (timeout is { } t) linked.CancelAfter(t);
         try
         {
-            await WriteAsync(new { jsonrpc = "2.0", id, method, @params = parameters }).ConfigureAwait(false);
+            await WriteAsync(parameters is null
+                ? new { jsonrpc = "2.0", id, method }
+                : (object)new { jsonrpc = "2.0", id, method, @params = parameters }).ConfigureAwait(false);
             using (linked.Token.Register(() => tcs.TrySetCanceled(linked.Token)))
                 return await tcs.Task.ConfigureAwait(false);
         }
@@ -265,6 +275,13 @@ public sealed class McpClient : IAsyncDisposable
         {
             _cts.Cancel();
         }
+    }
+
+    /// <summary>Hard kill of the whole process tree (last resort on host exit).</summary>
+    public void Kill()
+    {
+        try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
+        catch (Exception) { /* already gone */ }
     }
 
     public long? WorkingSetBytes

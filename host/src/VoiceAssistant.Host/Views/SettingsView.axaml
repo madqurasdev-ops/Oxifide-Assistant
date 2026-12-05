@@ -1,0 +1,177 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VoiceAssistant.Host.ViewModels"
+             xmlns:v="using:VoiceAssistant.Host.Views"
+             xmlns:c="using:VoiceAssistant.Host.Controls"
+             x:Class="VoiceAssistant.Host.Views.SettingsView"
+             x:DataType="vm:MainViewModel">
+  <ScrollViewer Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="10,10,10,12" Spacing="8" DataContext="{Binding Settings}" x:DataType="vm:SettingsViewModel">
+
+      <!-- Voice status line; only while XTTS fell back to Piper (not an error: Muted text, no banner). -->
+      <c:Card Header="МОДУЛИ · СТАТУС ГОЛОСА" IsVisible="{Binding VoiceStatusLine, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="14,*,Auto" ToolTip.Tip="{Binding TtsFallbackTip}">
+          <Ellipse Width="6" Height="6" VerticalAlignment="Center" HorizontalAlignment="Left"
+                   Fill="{DynamicResource Brush.State.Listen}"/>
+          <TextBlock Grid.Column="1" Classes="strong" Text="Голос"/>
+          <TextBlock Grid.Column="2" Classes="mono" Text="{Binding VoiceStatusLine}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource Brush.Text.Muted}"/>
+        </Grid>
+      </c:Card>
+
+      <c:Card Header="РАСПОЗНАВАНИЕ · WHISPER">
+        <StackPanel Spacing="4">
+          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="stt" IsChecked="{Binding IsSttTiny}">
+            <Grid ColumnDefinitions="58,*">
+              <TextBlock Classes="radioName" Text="TINY"/>
+              <TextBlock Grid.Column="1" Classes="radioHint" Text="Быстрее и легче по памяти. Точность ниже, хуже держит шум и нечёткую речь."/>
+            </Grid>
+          </RadioButton>
+          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="stt" IsChecked="{Binding IsSttBase}">
+            <Grid ColumnDefinitions="58,*">
+              <TextBlock Classes="radioName" Text="BASE"/>
+              <TextBlock Grid.Column="1" Classes="radioHint" Text="Середина: скорость и качество для обычной речи. По умолчанию в v1."/>
+            </Grid>
+          </RadioButton>
+          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="stt" IsChecked="{Binding IsSttSmall}">
+            <Grid ColumnDefinitions="58,*">
+              <TextBlock Classes="radioName" Text="SMALL"/>
+              <TextBlock Grid.Column="1" Classes="radioHint" Text="Точнее и устойчивее к шуму. Дольше поднимается и сильнее грузит машину."/>
+            </Grid>
+          </RadioButton>
+        </StackPanel>
+      </c:Card>
+
+      <c:Card Header="ДВИЖОК ГОЛОСА">
+        <StackPanel Spacing="4">
+          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="tts" IsChecked="{Binding IsPiper}">
+            <Grid ColumnDefinitions="68,*">
+              <TextBlock Classes="radioName" Text="PIPER"/>
+              <TextBlock Grid.Column="1" Classes="radioHint" Text="Локальный и лёгкий. По умолчанию в v1."/>
+            </Grid>
+          </RadioButton>
+          <RadioButton Theme="{StaticResource Radio.Card}" GroupName="tts" IsChecked="{Binding IsXtts}"
+                       IsEnabled="{Binding XttsEnabled}">
+            <Grid ColumnDefinitions="68,*">
+              <TextBlock Classes="radioName" Text="XTTS-V2"/>
+              <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Classes="radioHint" Text="Клонирование. Нужен локальный референс, в репозиторий не кладётся."/>
+                <TextBlock Classes="radioHint" Text="{Binding TtsFallbackText}" ToolTip.Tip="{Binding TtsFallbackTip}"
+                           Foreground="{DynamicResource Brush.Text.Muted}"
+                           IsVisible="{Binding TtsFallbackText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              </StackPanel>
+            </Grid>
+          </RadioButton>
+        </StackPanel>
+      </c:Card>
+
+      <c:Card Header="ОБРАЩЕНИЕ">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="strong" Text="Wake-word"/>
+          <TextBlock Classes="muted" Text="Скажи «Артём». Всегда слушает, без push-to-talk." TextWrapping="Wrap"/>
+          <TextBlock Classes="strong" Text="Порог wake-word" Margin="0,6,0,0"/>
+          <Grid ColumnDefinitions="*,48">
+            <Slider Minimum="0.10" Maximum="0.90" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                    SmallChange="0.05" LargeChange="0.1" Value="{Binding WakeThreshold}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Classes="monoNum" FontSize="12" Text="{Binding WakeThresholdText}"
+                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          </Grid>
+          <Grid ColumnDefinitions="*,*" Margin="0,-6,48,0">
+            <TextBlock Classes="dim" Text="меньше ложных"/>
+            <TextBlock Grid.Column="1" Classes="dim" Text="чувствительнее" HorizontalAlignment="Right"/>
+          </Grid>
+        </StackPanel>
+      </c:Card>
+
+      <c:Card Header="ПРОВАЙДЕР МОЗГОВ" Name="KeysCard">
+        <StackPanel Spacing="4">
+          <v:ProviderButtons/>
+          <TextBlock Classes="strong" Text="Ключи API" Margin="0,6,0,0"/>
+          <TextBlock Classes="dim" Text="Хранятся в .env рядом с репозиторием и не показываются обратно." TextWrapping="Wrap"/>
+          <ItemsControl ItemsSource="{Binding Providers}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Spacing="6"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProviderOptionViewModel">
+                <Grid ColumnDefinitions="74,*,112,92">
+                  <TextBlock Classes="radioName" Text="{Binding Title}" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" Classes="key" Text="{Binding KeyInput}" PasswordChar="•"
+                           Watermark="{Binding KeyWatermark}" FontFamily="{StaticResource Font.Mono}"/>
+                  <Button Grid.Column="2" Theme="{StaticResource Btn.Secondary}" Content="Сохранить" FontSize="12"
+                          Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding SaveKeyCommand}"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,0"/>
+                  <Button Grid.Column="3" Theme="{StaticResource Btn.Secondary}" Content="Удалить" FontSize="12"
+                          Margin="6,0,0,0" Background="{DynamicResource Brush.Bg.App}" Command="{Binding RemoveKeyCommand}"
+                          IsEnabled="{Binding HasKey}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,0"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ToggleSwitch IsChecked="{Binding BrainOllama}" OnContent="Ollama (локально, без ключа)"
+                        OffContent="Ollama (локально, без ключа)" FontSize="12" MinHeight="26" Margin="0,4,0,0"/>
+          <ToggleSwitch IsChecked="{Binding BrainLocalSkills}" OnContent="Навыки без LLM: время, дата, таймер, калькулятор"
+                        OffContent="Навыки без LLM: время, дата, таймер, калькулятор" FontSize="12" MinHeight="26"/>
+          <TextBlock Classes="dim" Text="{Binding OllamaStatusText}"
+                     IsVisible="{Binding OllamaStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+        </StackPanel>
+      </c:Card>
+
+      <c:Card Header="МУЗЫКА">
+        <!-- Module music (VA_MUSIC_BACKEND / VA_MUSIC_DOTYFI_APP_IDS); a change restarts it. Volume: saved only (no contract tool yet). -->
+        <StackPanel Spacing="3">
+          <ToggleSwitch IsChecked="{Binding MusicEnabled}" OnContent="Пауза плеера, пока я говорю" OffContent="Пауза плеера, пока я говорю"
+                        FontSize="12.5" MinHeight="28"/>
+          <TextBlock Classes="strong" Text="Громкость" Margin="0,2,0,0"/>
+          <Grid ColumnDefinitions="*,48" IsEnabled="{Binding MusicEnabled}">
+            <Slider Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding MusicVolume}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Classes="monoNum" FontSize="12" Text="{Binding MusicVolumeText}"
+                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          </Grid>
+          <TextBlock Classes="strong" Text="Источник" Margin="0,4,0,2"/>
+          <ComboBox ItemsSource="{Binding MusicBackends}" SelectedItem="{Binding MusicBackend}" HorizontalAlignment="Stretch"
+                    ToolTip.Tip="auto: DotyFi → SMTC → медиаклавиши; stub — без плеера"/>
+          <TextBox Text="{Binding MusicDotyfiAppIds}" Watermark="App ID DotyFi (через запятую): dotify,dotyfi" Margin="0,4,0,0"
+                   IsVisible="{Binding IsDotyfiIdsVisible}"/>
+          <TextBlock Classes="dim" Text="{Binding MusicStatusText}" TextWrapping="Wrap" Margin="2,2,0,0"
+                     IsVisible="{Binding MusicStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+        </StackPanel>
+      </c:Card>
+
+      <c:Card Header="ПАМЯТЬ" Name="MemoryCard">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="strong" Text="{Binding MemoryCountText}"/>
+          <TextBlock Classes="muted" Text="{Binding MemorySummaryText}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+            <Button Theme="{StaticResource Btn.Secondary}" Background="{DynamicResource Brush.Bg.App}"
+                    Content="Забыть последнее" FontSize="12" Command="{Binding ForgetLastCommand}"/>
+            <Button Theme="{StaticResource Btn.Danger}" Background="{DynamicResource Brush.Bg.App}"
+                    Content="Очистить всё…" FontSize="12" Command="{Binding AskClearAllCommand}"/>
+          </StackPanel>
+        </StackPanel>
+      </c:Card>
+    </StackPanel>
+  </ScrollViewer>
+
+  <UserControl.Styles>
+    <!-- Key fields: never a reveal button, even if the theme offers one for password boxes. -->
+    <Style Selector="TextBox.key /template/ ToggleButton#PasswordRevealButton">
+      <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="TextBlock.radioName">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="LetterSpacing" Value="1"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}"/>
+    </Style>
+    <Style Selector="RadioButton:checked TextBlock.radioName">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Default}"/>
+    </Style>
+    <Style Selector="TextBlock.radioHint">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Muted}"/>
+    </Style>
+  </UserControl.Styles>
+</UserControl>

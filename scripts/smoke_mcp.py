@@ -39,7 +39,7 @@ def main() -> int:
     print(f"initialize: {init['serverInfo']} protocol={init['protocolVersion']} ({time.monotonic() - t0:.2f}s)")
     tools = request("tools/list")["tools"]
     print("tools:", ", ".join(t["name"] for t in tools))
-    for name, args in zip(calls[::2], calls[1::2]):
+    for name, args in zip(calls[::2], calls[1::2], strict=False):
         res = request("tools/call", {"name": name, "arguments": json.loads(args)})
         body = res.get("structuredContent") or res.get("content")
         print(f"call {name}: isError={res.get('isError', False)} -> {json.dumps(body, ensure_ascii=False)[:400]}")

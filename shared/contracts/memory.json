@@ -3,38 +3,87 @@
   "$id": "https://voice-assistant.local/contracts/memory.json",
   "title": "Memory module MCP contract v1",
   "version": "1.0",
+  "module": "memory",
+  "serverName": "va-memory",
+  "x-v1-note": "Эмбеддинги v1: local-hash (детерминированный хеш слов + триграмм, 0 зависимостей). Опционально fastembed / external. Суммаризацию оркестрирует хост: ingest → needs_summary → summarize_now → brain.complete → upsert_summary.",
   "tools": {
     "health": {
-      "input": {},
-      "output": "common.healthResult"
-    },
-    "search": {
+      "description": "Общий tool всех модулей (§7): жив ли процесс, версия, RSS.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "query"
-        ],
+        "properties": {}
+      },
+      "output": {
+        "$ref": "common.json#/$defs/healthResult"
+      }
+    },
+    "search": {
+      "description": "Векторный поиск по памяти.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
         "properties": {
           "query": {
             "type": "string"
           },
           "k": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 50,
-            "default": 8
+            "default": null,
+            "description": "null — memory.top_k из конфига"
           },
           "kinds": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
-              "enum": [
-                "profile",
-                "episode",
-                "summary"
-              ]
-            }
+              "$ref": "common.json#/$defs/memoryKind"
+            },
+            "default": null
+          },
+          "query_embedding": {
+            "anyOf": [
+              {
+                "$ref": "common.json#/$defs/externalEmbedding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "x-extension": true
+          },
+          "min_score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          },
+          "exclude_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null,
+            "x-extension": true
           }
-        }
+        },
+        "required": [
+          "query"
+        ]
       },
       "output": {
         "type": "object",
@@ -45,23 +94,60 @@
               "$ref": "common.json#/$defs/memoryHit"
             }
           }
-        }
+        },
+        "required": [
+          "hits"
+        ]
       }
     },
     "get_profile": {
-      "input": {},
+      "description": "Факты о пользователе (kind=profile) + заметки.",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
       "output": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "ts": {
+                  "$ref": "common.json#/$defs/iso8601"
+                }
+              },
+              "required": [
+                "id",
+                "text"
+              ]
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "facts",
+          "notes"
+        ]
       }
     },
     "ingest": {
+      "description": "Записать одну реплику сессии. На реплике assistant (если embed_turns) пара user+assistant сохраняется как episode-память.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "role",
-          "text",
-          "session_id"
-        ],
         "properties": {
           "role": {
             "enum": [
@@ -73,22 +159,59 @@
           "text": {
             "type": "string"
           },
-          "ts": {
-            "type": "string",
-            "format": "date-time"
-          },
           "session_id": {
             "type": "string"
+          },
+          "ts": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
           }
-        }
+        },
+        "required": [
+          "role",
+          "text",
+          "session_id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "memory_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "needs_summary": {
+            "type": "boolean"
+          },
+          "embed_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/embedRequest"
+            },
+            "x-extension": true
+          }
+        },
+        "required": [
+          "message_id",
+          "needs_summary"
+        ]
       }
     },
     "remember": {
+      "description": "Явное «запомни, что…» (бывш. personality.memory_add).",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "text"
-        ],
         "properties": {
           "text": {
             "type": "string"
@@ -100,29 +223,154 @@
             ],
             "default": "profile"
           }
-        }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "embed_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/embedRequest"
+            },
+            "x-extension": true
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     },
     "forget": {
+      "description": "Удалить память по id.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "id"
-        ],
         "properties": {
           "id": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
       }
     },
-    "summarize_now": {
-      "description": "Просьба к хосту инициировать суммаризацию. Модуль сам Мозги не вызывает.",
+    "forget_last": {
+      "description": "Забыть последний сохранённый фрагмент (самую свежую запись памяти любого вида). С session_id — последний фрагмент этой сессии. Кнопка «Забыть последнее» в UI.",
+      "origin": "extension",
+      "status": "implemented",
       "input": {
         "type": "object",
         "properties": {
           "session_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "null — последний фрагмент вообще (включая факты из remember без сессии)"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "profile | episode | summary"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      }
+    },
+    "clear": {
+      "description": "Удалить ВСЮ память: фрагменты, суммаризации, журнал диалога и незавершённые запросы на сжатие. Деструктивно: без confirm=true не выполняется (ошибка). Кнопка «Очистить всё…» в UI — только после диалога подтверждения.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "description": "Обязательно true — защита от случайного вызова"
+          }
+        },
+        "required": [
+          "confirm"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted_memories": {
+            "type": "integer",
+            "description": "все записи памяти, включая суммаризации"
+          },
+          "deleted_summaries": {
+            "type": "integer",
+            "description": "из них суммаризаций"
+          },
+          "deleted_messages": {
+            "type": "integer",
+            "description": "реплик журнала диалога"
+          }
+        },
+        "required": [
+          "deleted_memories",
+          "deleted_summaries",
+          "deleted_messages"
+        ]
+      }
+    },
+    "summarize_now": {
+      "description": "Подготовить суммаризацию сессии для хоста (модуль сам Мозги не вызывает). needs_llm=false — сжимать нечего/рано. Иначе хост зовёт brain.complete(system=system, messages=[{user: prompt}], max_tokens) и пишет итог в upsert_summary(request_id=…).",
+      "origin": "§7",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "default": "default"
+          },
+          "force": {
+            "type": "boolean",
+            "default": false,
+            "x-extension": true
           }
         }
       },
@@ -137,17 +385,49 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-extension": true
+          },
+          "system": {
+            "type": "string",
+            "x-extension": true
+          },
+          "max_tokens": {
+            "type": "integer",
+            "x-extension": true
+          },
+          "covers_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-extension": true
+          },
+          "covers_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-extension": true
           }
-        }
+        },
+        "required": [
+          "needs_llm",
+          "session_id"
+        ]
       }
     },
     "upsert_summary": {
+      "description": "Сохранить сводку (rolling). С request_id из summarize_now помечает покрытые реплики как сжатые; covers_from/covers_to — id сообщений.",
+      "origin": "§7",
+      "status": "implemented",
       "input": {
         "type": "object",
-        "required": [
-          "session_id",
-          "text"
-        ],
         "properties": {
           "session_id": {
             "type": "string"
@@ -156,24 +436,245 @@
             "type": "string"
           },
           "covers_from": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           },
           "covers_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-extension": true
+          }
+        },
+        "required": [
+          "session_id",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
             "type": "string"
+          },
+          "summarized_count": {
+            "type": "integer"
+          },
+          "embed_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/embedRequest"
+            },
+            "x-extension": true
+          }
+        },
+        "required": [
+          "id",
+          "summarized_count"
+        ]
+      }
+    },
+    "export_notes": {
+      "description": "Экспорт заметок для UI-редактора.",
+      "origin": "§7",
+      "status": "planned",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      }
+    },
+    "get_session": {
+      "description": "Последняя сводка + несжатые реплики сессии (то, что §7 описывает ресурсом memory://sessions/{id}).",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "default": "default"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "default": null,
+            "description": "null — memory.recent_messages"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "ts": {
+                    "$ref": "common.json#/$defs/iso8601"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/chatMessage"
+            }
+          }
+        },
+        "required": [
+          "session_id",
+          "summary",
+          "messages"
+        ]
+      }
+    },
+    "store_embeddings": {
+      "description": "Прикрепить внешние векторы (embedding.mode=external): items=[{id, vector}].",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "vector": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "vector"
+              ]
+            }
+          },
+          "space": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "space"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "stats": {
+      "description": "Счётчики памяти и пространство эмбеддингов.",
+      "origin": "extension",
+      "status": "implemented",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "integer"
+          },
+          "unsummarized": {
+            "type": "integer"
+          },
+          "memories": {
+            "type": "integer"
+          },
+          "memories_without_vector": {
+            "type": "integer"
+          },
+          "pending_summaries": {
+            "type": "integer"
+          },
+          "embedding_space": {
+            "type": "string"
+          },
+          "last_summary_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Время последней суммаризации (ISO 8601, UTC) по всем сессиям; null — суммаризаций ещё не было. Необязательное (аддитивное) поле: старый модуль его не отдаёт, хост показывает «нет данных».",
+            "x-extension": true
           }
         }
       }
     }
   },
   "notifications": {
+    "$wire": "v1: события §7 доставляются стандартным MCP notifications/message (level=info), data = JSON {\"event\": \"<имя без префикса notifications/>\", ...payload}. Пример: notifications/voice/wake → data.event = \"voice/wake\". Собственные методы notifications/* без низкоуровневого API официальный Python SDK слать не умеет; хост разбирает data.event (McpNotification.TryGetModuleEvent).",
     "notifications/memory/changed": {
+      "status": "planned",
       "payload": {
-        "op": "ingest|forget|summary|remember"
+        "type": "object",
+        "properties": {
+          "op": {
+            "enum": [
+              "ingest",
+              "forget",
+              "summary",
+              "remember"
+            ]
+          }
+        }
       }
     }
   },
-  "resources": [
-    "memory://profile",
-    "memory://sessions/{id}"
-  ]
+  "resources": {
+    "memory://profile": {
+      "status": "planned"
+    },
+    "memory://sessions/{id}": {
+      "status": "planned",
+      "x-v1-note": "v1: tool get_session"
+    }
+  }
 }

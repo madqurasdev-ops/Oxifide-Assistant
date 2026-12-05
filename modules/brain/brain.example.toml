@@ -3,6 +3,9 @@ order = ["nvidia", "gemini", "openrouter"]
 timeout_s = 60
 cooldown_s = 60          # skip a provider after rate-limit / 5xx for this long
 
+[skills]
+enabled = true           # time/date/weekday/timer/calculator answered locally, no LLM/keys (env BRAIN_LOCAL_SKILLS=0 to disable)
+
 [providers.nvidia]
 kind = "openai"
 base_url = "https://integrate.api.nvidia.com/v1"
@@ -23,3 +26,12 @@ base_url = "https://openrouter.ai/api/v1"
 api_key_env = "OPENROUTER_API_KEY"
 model = "meta-llama/llama-3.3-70b-instruct:free"
 # embed_model = ""        # OpenRouter: leave empty if no embedding model is available on your plan
+
+# Optional local OpenAI-compatible server (Ollama). No key, no bundled models: `ollama pull <model>` yourself.
+# Off by default; if enabled and not in `order`, it is tried LAST. Env: BRAIN_OLLAMA=1, OLLAMA_BASE_URL, OLLAMA_MODEL.
+[providers.ollama]
+kind = "ollama"
+enabled = false
+base_url = "http://localhost:11434/v1"
+model = "qwen2.5:7b-instruct"
+probe_timeout_s = 1.5    # quick reachability check (GET /models) before each chat; cached

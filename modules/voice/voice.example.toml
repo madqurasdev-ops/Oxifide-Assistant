@@ -5,10 +5,19 @@ backend = "sounddevice"      # sounddevice | null (silent mic, mute speaker: for
 # input_device = ""          # name or index; default device if empty
 # output_device = ""
 
-[wake]
-models = ["hey_jarvis"]      # openWakeWord pretrained names or paths to .onnx/.tflite
-threshold = 0.5
-inference_framework = "onnx"
+[wake]                       # always-on «Артём»; details and measurements: docs/WAKE-ARTEM.md
+engine = "vosk"              # vosk (v1 default, small-ru grammar) | sherpa (lighter, v2 fine-tuned KWS) | openwakeword
+keywords = ["артём"]         # vosk/sherpa; «артем» (без ё) нет в словаре small-ru
+# partial_confirm_ms = 160   # decide on the partial result after this long (0 = wait for the end-of-utterance silence)
+# threshold =                # default per engine: vosk 0.8 (word confidence) | sherpa 0.25 | openwakeword 0.5
+vosk_model = "vosk-model-small-ru-0.22"   # in models dir; python tools/download_wake_model.py vosk
+vosk_garbage = "builtin"     # filler words in the grammar against false alarms | none | path to a words file
+# sherpa_model = "kws/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16"   # download_wake_model.py sherpa
+# boost = 1.0                # sherpa keywords_score
+# models = ["hey_jarvis"]    # openwakeword only: pretrained names or .onnx/.tflite paths
+enabled_on_start = true      # voice-wake process: listen right after start
+capture_followup = true      # voice-wake: record the command after «Артём» -> transcribe(utterance_id)
+followup_timeout_s = 5.0
 
 [vad]
 backend = "webrtc"           # webrtc | energy  (TODO: silero via onnxruntime)
@@ -20,14 +29,41 @@ pre_roll_ms = 300
 no_speech_timeout_s = 6
 
 [stt]
-model = "small"              # tiny | base | small | medium | path; "base" for weaker CPUs
-device = "cpu"
-compute_type = "int8"
+model = "base"               # tiny | base | small (or a path to a local model); host settings override: VA_STT_MODEL
+device = "auto"              # auto (CUDA if available, CPU fallback) | cuda | cpu; override: VA_STT_DEVICE
+compute_type = "auto"        # auto: float16 on CUDA, int8 on CPU
 language = "ru"              # empty = auto-detect
 beam_size = 1
 unload_after_s = 300         # free RAM after inactivity (0 = never)
 
 [tts]
-model = "ru_RU-irina-medium.onnx"   # Piper voice (+ .onnx.json next to it), relative to models dir
-length_scale = 1.0
-unload_after_s = 600
+engine = "auto"              # auto (XTTS-v2 if reference + CUDA + model, else Piper) | xtts | piper; env VA_TTS_ENGINE wins
+model = "ru_RU-denis-medium.onnx"   # Piper fallback voice, male (alt: ru_RU-dmitri-medium.onnx); relative to models dir
+length_scale = 1.0           # Piper: >1 slower
+unload_after_s = 600         # kill the XTTS worker / drop Piper after inactivity (0 = never)
+max_sentence_chars = 180     # streaming unit; XTTS ru limit is 182 chars
+piper_process = true         # Piper in a child process: unload returns the RAM (false = in-process, faster first word)
+
+[tts.pronunciations]         # whole-word replacements before TTS (built in: ВДНХ, ГП, КПК, АК, ДШ)
+# "Ганза" = "Гáнза"
+
+[tts.xtts]                   # zero-shot clone, no fine-tuning; see docs/TTS.md
+model_dir = "xtts_v2"        # config.json, model.pth, vocab.json (relative to models dir); fetch_voice_models.py --xtts
+reference = ""               # clips OUTSIDE the repo: file, folder or paths joined by os.pathsep; env VA_VOICE_REF wins
+language = "ru"
+device = "auto"              # auto/cuda: GPU or Piper fallback | cpu: slow, only for tests
+python = ""                  # interpreter for the worker process (empty = same as va-voice)
+cache_dir = ""               # speaker-latents cache (empty = <models dir>/../cache/xtts-latents)
+temperature = 0.7            # lower = steadier timbre/intonation; 0.85 (config default) drifts more
+repetition_penalty = 5.0     # stops babble/loops on long sentences without flattening prosody (10 = too stiff)
+top_k = 50
+top_p = 0.85
+length_penalty = 1.0
+speed = 1.0
+enable_text_splitting = false   # we already split into sentences for streaming
+stream = true                # inference_stream: audio starts before the sentence is finished
+stream_chunk_size = 20
+gpt_cond_len = 30            # use up to 30 s of reference for the GPT latents
+gpt_cond_chunk_len = 6       # averaged over 6 s chunks: steadier clone from several clips
+max_ref_length = 30          # per clip, seconds
+ref_trim_db = 40             # preprocessing: trim silence quieter than peak-40 dB

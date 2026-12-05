@@ -1,24 +1,20 @@
 # Copy to personality.toml (or point PERSONALITY_CONFIG to it).
 
 [persona]
-name = "Мира"
+# Default persona: Артём, text from defaults/artem.md (resolved relative to the package, not cwd).
+# Uncomment a field only to override it; omitted fields keep the Артём defaults.
+# name = "Артём"
 language = "ru"
-style = "дружелюбно, коротко, по делу; без эмодзи; отвечай так, чтобы было удобно слушать голосом"
+style = "спокойно, коротко, по делу; без эмодзи; удобно для озвучки"
 temperature = 0.7
 max_tokens = 400
-system_prompt = """Ты — {name}, голосовой ассистент-компаньон на компьютере пользователя.
-Язык ответа: {language}. Стиль: {style}.
-Не выдумывай факты о пользователе; если не знаешь — спроси."""
+# system_prompt = """..."""   # default: body of defaults/artem.md + "Язык ответа: {language}. Стиль: {style}."
+#                              # placeholders {name} {language} {style} are substituted; other braces are kept as-is
 
-[memory]
-# db_path = "~/.local/share/voice-assistant/personality.sqlite3"   # default: $VA_DATA_DIR/personality.sqlite3
-recent_messages = 12      # last N unsummarized messages go to the prompt verbatim
-summarize_after = 24      # unsummarized messages in a session before a summarize_request is issued
-keep_recent = 8           # newest messages that are never summarized
-top_k = 4                 # memories retrieved per request
-min_score = 0.25          # cosine threshold for retrieved memories
-embed_turns = true        # also store each (user, assistant) turn as a searchable memory
+[lore]
+enabled = "auto"          # auto (only while persona is the default Артём) | always | off
+# file = ""               # default: defaults/artem_lore.md (optional; skipped if missing)
+max_tokens = 600          # rough estimate (~3 chars/token)
+select = "relevant"       # relevant: intro + "## " sections / «Примеры» Q&A closest to the user's text | truncate
 
-[embedding]
-mode = "local-hash"       # local-hash | fastembed | external (vectors from Brain.embed via the host)
-# fastembed_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# Память ([memory], [embedding]) переехала в modules/memory (memory.example.toml).

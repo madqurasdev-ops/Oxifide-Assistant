@@ -1,87 +1,56 @@
-"""MCP server for the Personality module (stdio)."""
+"""MCP server for the Personality module (stdio). Tool names/schemas: shared/contracts/personality.json."""
 from __future__ import annotations
 
 import logging
 import sys
-from dataclasses import asdict
 from typing import Any
 
-from ._mcp_compat import create_server, expose_errors
+from . import __version__
+from ._mcp_compat import create_server, expose_errors, health_payload
 from .config import load_config
-from .embeddings import build_embedder
-from .memory import MemoryStore
 from .service import PersonalityService
 
 EXPECTED = (KeyError, ValueError, RuntimeError)
 
 
-def build_service() -> PersonalityService:
-    cfg = load_config()
-    return PersonalityService(cfg, MemoryStore(cfg.db_path), build_embedder(cfg.embedding))
-
-
 def create_app(service: PersonalityService | None = None) -> Any:
-    svc = service or build_service()
-    mcp = create_server("va-personality", "Persona, dialog memory (vector + summaries) and prompt context building.")
+    svc = service or PersonalityService(load_config())
+    mcp = create_server("va-personality", "Persona and prompt composition. Memory is provided by the host (modules/memory).")
 
-    @mcp.tool()
-    @expose_errors(*EXPECTED)
-    def build_context(user_text: str, session_id: str = "default",
-                      query_embedding: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Messages for Brain.chat: persona + summary + relevant memories + recent turns + user_text."""
-        return svc.build_context(user_text, session_id, query_embedding)
+    @mcp.tool(name="health")
+    def health() -> dict[str, Any]:
+        """Liveness, version, RSS."""
+        return health_payload(__version__, f"persona={svc.persona.name}")
 
-    @mcp.tool()
-    @expose_errors(*EXPECTED)
-    def remember(user_text: str, assistant_text: str, session_id: str = "default") -> dict[str, Any]:
-        """Store a finished turn; may return summarize_request for the host to fulfil."""
-        return svc.remember(user_text, assistant_text, session_id)
-
-    @mcp.tool()
-    @expose_errors(*EXPECTED)
-    def apply_summary(request_id: str, summary: str) -> dict[str, Any]:
-        """Save the Brain's summary for a summarize_request."""
-        return svc.apply_summary(request_id, summary)
-
-    @mcp.tool()
-    @expose_errors(*EXPECTED)
-    def store_embeddings(items: list[dict[str, Any]], space: str) -> dict[str, Any]:
-        """Attach external vectors: items=[{memory_id, vector}]."""
-        return svc.store_embeddings(items, space)
-
-    @mcp.tool()
-    @expose_errors(*EXPECTED)
-    def memory_add(text: str, kind: str = "fact") -> dict[str, Any]:
-        """Add a long-term memory (fact about the user, preference, ...)."""
-        return svc.memory_add(text, kind)
-
-    @mcp.tool()
-    @expose_errors(*EXPECTED)
-    def memory_search(query: str, k: int = 5, query_embedding: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Vector search over long-term memories."""
-        hits = svc.search(query, k, query_embedding)
-        return {"results": [{"memory_id": h.id, "kind": h.kind, "text": h.text, "score": h.score} for h in hits]}
-
-    @mcp.tool()
-    def memory_forget(memory_id: int) -> dict[str, Any]:
-        """Delete a memory by id."""
-        return {"deleted": svc.store.delete_memory(memory_id)}
-
-    @mcp.tool()
-    def get_persona() -> dict[str, Any]:
+    @mcp.tool(name="persona.get")
+    def persona_get() -> dict[str, Any]:
         """Current persona."""
-        return asdict(svc.persona)
+        return svc.persona_dict()
 
-    @mcp.tool()
+    @mcp.tool(name="persona.set")
     @expose_errors(*EXPECTED)
-    def update_persona(patch: dict[str, Any]) -> dict[str, Any]:
-        """Patch persona fields (name, language, style, system_prompt, temperature, max_tokens); persisted."""
-        return asdict(svc.update_persona(patch))
+    def persona_set(name: str | None = None, style: str | None = None, system_prompt: str | None = None,
+                    language: str | None = None, temperature: float | None = None,
+                    max_tokens: int | None = None) -> dict[str, Any]:
+        """Override persona fields (only the given ones); persisted."""
+        patch = {k: v for k, v in {"name": name, "style": style, "system_prompt": system_prompt, "language": language,
+                                   "temperature": temperature, "max_tokens": max_tokens}.items() if v is not None}
+        svc.update_persona(patch)
+        return svc.persona_dict()
 
-    @mcp.tool()
-    def stats() -> dict[str, Any]:
-        """Memory counters and embedding space."""
-        return svc.stats()
+    @mcp.tool(name="persona.compose")
+    @expose_errors(*EXPECTED)
+    def persona_compose(user_text: str, profile: dict[str, Any] | None = None,
+                        memories: list[dict[str, Any]] | None = None, locale: str | None = None,
+                        summary: str | None = None, history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """System prompt + messages for brain.complete from persona + memory data supplied by the host."""
+        return svc.compose(user_text, profile, memories, locale, summary, history)
+
+    @mcp.tool(name="persona.reset")
+    def persona_reset() -> dict[str, Any]:
+        """Back to the default persona (drops the override)."""
+        svc.reset_persona()
+        return svc.persona_dict()
 
     return mcp
 

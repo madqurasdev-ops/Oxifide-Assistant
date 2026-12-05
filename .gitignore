@@ -30,3 +30,8 @@ obj/
 *.user
 .vs/
 
+# Installer / release outputs (scripts/setup.ps1, installer/oxifide.iss, release.yml)
+host/publish/
+installer/Output/
+stage/
+dist/

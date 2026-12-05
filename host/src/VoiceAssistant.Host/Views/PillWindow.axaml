@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VoiceAssistant.Host.ViewModels"
+        xmlns:c="using:VoiceAssistant.Host.Controls"
+        xmlns:m="using:VoiceAssistant.Host.ViewModels"
+        x:Class="VoiceAssistant.Host.Views.PillWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Артём · пилюля"
+        Width="300" Height="56"
+        SystemDecorations="None" CanResize="False" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        Background="Transparent" TransparencyLevelHint="Transparent"
+        WindowStartupLocation="Manual">
+  <!-- v1 only: mic status + jump to the Mainframe tabs. No functions of its own (it will be removed). -->
+  <Border Background="{DynamicResource Brush.Bg.App}" BorderBrush="{DynamicResource Brush.Line.Default}"
+          BorderThickness="1" CornerRadius="4" ClipToBounds="True" Name="Root">
+    <Grid RowDefinitions="1.5,*">
+      <Border Background="{DynamicResource Brush.TopEdge}"/>
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="8,0,8,0">
+        <c:LampIndicator Width="32" Height="32" State="{Binding LampState}" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Margin="8,0,4,0" VerticalAlignment="Center" Spacing="0">
+          <TextBlock Classes="label" FontSize="8.5" Text="{Binding MicText}" Classes.muted-mic="{Binding !MicEnabled}"/>
+          <TextBlock Text="{Binding ShortStateText}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource Brush.Accent.Hot}"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button Theme="{StaticResource Btn.Nav}" Content="СТАТУС" Classes.active="{Binding IsStatusTab}"
+                  Command="{Binding OpenTabCommand}" CommandParameter="{x:Static m:MainTab.Status}"/>
+          <Button Theme="{StaticResource Btn.Nav}" Content="НАСТР." Classes.active="{Binding IsSettingsTab}"
+                  Command="{Binding OpenTabCommand}" CommandParameter="{x:Static m:MainTab.Settings}"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+  <Window.Styles>
+    <Style Selector="TextBlock.muted-mic">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.State.Muted}"/>
+    </Style>
+  </Window.Styles>
+</Window>
